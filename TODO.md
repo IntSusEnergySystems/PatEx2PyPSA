@@ -60,15 +60,11 @@ add, or move items to "Done" with the commit.
   imports, `sector.imports.enable: false`): solved 2026-12-12, optimal, ledger clean,
   reports published as `reference-green_import/` and `reference-no_green_imports/`.
   `-ens-oil-sur-imp-cc` (import prices with a cost of capital per exporting country,
-  replaces -imp-al; user 2026-12-14): launched on Lemaitre4 (fork `07d431a0`,
-  `jobs/launch_ens_oil_sur_imp_cc.sh`: prep 8281619, solve 8281620);
-  Sensitivity `-imp-cc-{m20,m10,p10,p20}` (H2 and NH3 import prices -20 / -10 / +10 / +20 %,
-  user 2026-12-14): launched on Lemaitre4 (job ids in NEXT_SESSION); validate each (prices
-  in the prepare log), copy back, table of imports / domestic H2 / NH3 / cost vs price.
-  `-imp-cc` at 2h (user 2026-12-14): launched on Lemaitre4 (prep 8281701, solve 8281702).
-  1h: not launched, memory per Gurobi thread above Lemaitre4's 6 GB per core (user to decide). validate (prices in the
-  prepare log: H2 162.2 / 146.9 / 131.7, NH3 184.4 / 168.9 / 153.3), copy back, compare
-  with -imp-al and -noimp, then publish its report as `reference-green_import/`.
+  replaces -imp-al), its sensitivity `-imp-cc-{m20,m10,p10,p20}` (H2 and NH3 prices -20 /
+  -10 / +10 / +20 %) and `-imp-cc` at 2h: solved 2026-12-14/15 on Lemaitre4, optimal,
+  prices checked in the prepare logs, copied back (md5), ledgers = -imp-al's. -imp-cc 3h
+  report published 2026-12-15 as `reference-green_import/` (job 8282303). Figures: FINDINGS
+  2026-12-15. 1h: not launched, user to decide (nic5 `hmem`; estimate in NEXT_SESSION).
   Left: -sur-imp's validation (prices in the logs) was not redone; its online report removed.
   Left: the -hpt-tb report lacks the new electrification chart and the line-style
   change of the self-sufficiency chart, and the `Europe` region of the supply page
