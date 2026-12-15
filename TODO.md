@@ -82,6 +82,11 @@ add, or move items to "Done" with the commit.
   only the changed report pages (supply, key figures) and compare with -hpt-tb; the
   supply page now has the per-fuel-group self-sufficiency lines (pypsa2html `f7457e8`).
 
+- [ ] **New nuclear plants optimised** (user, 2026-12-15): option `nuclear_fleet.new_build` (fork
+  `d31151c1`, `docs/energy.md` "New nuclear plants"), overlays `…-imp-cc-nuc{,-m30,-m15,-p15,-p30}`
+  (8 000 EUR/kW overnight, European Commission SWD(2025) 160). Not launched: choose the cost
+  range and interest during construction first, then 2040-only solves on Lemaitre4.
+
 - [ ] **Bound the pool tie-break variables** (fork `solve_network` pool_terms): x, y have
   no upper bound, only the 0.2 EUR/MWh penalty; with crossover off the barrier can stop
   with them large: -ens-oil 2030 objective 534.6 vs dual 501.4 bn (gap 6.6 %), network
