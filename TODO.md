@@ -10,6 +10,10 @@ add, or move items to "Done" with the commit.
 
 ## Next
 
+- [ ] **T48 Rebuild the key-figures pages** (user, 2026-12-15: together with the other
+  report changes to come, not before): recent PV / wind pace over 2023-2025. Per run:
+  `build_statistics_2025.py ... --trend-only` on its `statistics_2025.csv` (locally), copy
+  it and the pypsa2html code to Lemaitre4, `jobs/report_page.sh` (`PAGE=key_figures`), publish.
 - [ ] **T47 Domestic gas netback** (user, 2026-12-14; fork `1a64f059`,
   `import_limits.domestic_gas_netback: 1.0` in `config.patex.yaml`, fork `docs/energy.md`
   "Domestic gas netback"; ACER tariffs in fork `data/gas_import_tariffs/`, untracked, not

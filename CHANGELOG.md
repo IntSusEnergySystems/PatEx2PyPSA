@@ -7,6 +7,12 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-15 **Report: recent PV / wind pace over 2023-2025** (user; was 2021-2025):
+  `TREND_YEARS` in `scripts/build_statistics_2025.py`; the legend of the line now states
+  the years (pypsa2html `keyfigures._pace_years`, read from the source text), fork
+  `docs/reporting.md`. EU PV 51.8 -> 57.8 GW/yr, EU wind 13.9 -> 12.3 GW/yr. Reports not
+  rebuilt yet (TODO T48).
+
 - 2026-12-15 **-imp-cc at 1h** (user; fork `d1615d35`, overlay `...-imp-cc-1h-nic5.yaml`): same
   settings as the 2h run, nic5 `hmem` (64 cores / 900000M), solved horizon by horizon with a
   resume job. Launched.

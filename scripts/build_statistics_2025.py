@@ -25,7 +25,7 @@ group, all countries):
   and 6.1) and CH (BFE) from their national balances, split by partner with the trade
   the reporting countries declare with them;
 * PV and wind deployment pace (``trend.capacity``, MW/year): least-squares slope of
-  Ember's installed capacity 2021-2025, for the key-figures extrapolation of 2025.
+  Ember's installed capacity 2023-2025, for the key-figures extrapolation of 2025.
 
 Also writes the capacity check against Ember 2025 (country x technology group, gaps
 above ``--gap`` flagged). Mappings and their reasons: fork ``docs/reporting.md``.
@@ -274,12 +274,12 @@ def generation_rows(ember: pd.DataFrame, countries: list[str]) -> pd.DataFrame:
 
 #: deployment pace of the key-figures capacity chart: Ember capacity source -> panel
 #: title of pypsa2html's capacity overview (``trend.capacity`` rows), and the years of
-#: the least-squares fit. 2021-2025: over the countries with at least 0.5 GW, a linear
-#: fit on these five years leaves the 2025 point on the line (median residual 0.005
-#: years of slope, median R2 0.97), whereas fits starting 2015-2019 put 2025 0.3-1.8
-#: years of slope above it (deployment accelerated): they underestimate today's pace.
+#: the least-squares fit. 2023-2025 (user, 2026-12-15; before: 2021-2025): today's pace,
+#: without the slower PV years 2021-2022. Year-end capacities: the slope is the mean of
+#: the 2024 and 2025 additions. pypsa2html reads the years from ``SRC_TREND`` ("slope
+#: over <first>-<last>") for the legend of the line: keep that wording.
 TREND_SOURCES = {"Solar": "Solar PV", "Wind": "Wind"}
-TREND_YEARS = (2021, 2025)
+TREND_YEARS = (2023, 2025)
 SRC_TREND = (
     f"recent deployment pace: Ember, Yearly electricity data (2026), installed capacity, "
     f"least-squares slope over {TREND_YEARS[0]}-{TREND_YEARS[1]}, drawn from the "
