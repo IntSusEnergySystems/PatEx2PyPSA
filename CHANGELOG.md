@@ -23,6 +23,14 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   Gas in bcm (10 TWh, NCV), oil in Mtoe. Gas store levels are shown above the yearly
   minimum: the start level of a cyclic store is free.
 
+- 2026-12-15 **Weather-year runs** (user; fork `84dcb3dd`): `patex.space_heat_factor_file`
+  (PyPSA-Eur's degree-day regression, 1 = 2023, the year PatEx's buildings demand is
+  calibrated on, not climate-corrected), `patex.brownfield_run` + inherited assets on the new
+  year's profiles, `nuclear_fleet.availability_year`, `patex.fallback_residual_load`.
+
+- 2026-12-15 **New nuclear plants as an option** (user; fork `d31151c1`):
+  `nuclear_fleet.new_build`, default off, with interest during construction. Not run yet.
+
 - 2026-12-15 **Report: recent PV / wind pace over 2023-2025** (user; was 2021-2025):
   `TREND_YEARS` in `scripts/build_statistics_2025.py`; the legend of the line now states
   the years (pypsa2html `keyfigures._pace_years`, read from the source text), fork

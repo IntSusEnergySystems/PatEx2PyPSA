@@ -87,10 +87,17 @@ add, or move items to "Done" with the commit.
   only the changed report pages (supply, key figures) and compare with -hpt-tb; the
   supply page now has the per-fuel-group self-sufficiency lines (pypsa2html `f7457e8`).
 
-- [ ] **New nuclear plants optimised** (user, 2026-12-15): option `nuclear_fleet.new_build` (fork
-  `d31151c1`, `docs/energy.md` "New nuclear plants"), overlays `…-imp-cc-nuc{,-m30,-m15,-p15,-p30}`
-  (8 000 EUR/kW overnight, European Commission SWD(2025) 160). Not launched: choose the cost
-  range and interest during construction first, then 2040-only solves on Lemaitre4.
+- [ ] **New nuclear plants optimised** (user, 2026-12-15: to do after the weather-year runs):
+  option `nuclear_fleet.new_build` (fork `d31151c1`, `docs/energy.md` "New nuclear plants"),
+  overlays `…-imp-cc-nuc{,-m30,-m15,-p15,-p30}` (8 000 EUR/kW overnight, European Commission
+  SWD(2025) 160) ready, not launched. First choose the set of runs: the ±15 / ±30 % range, or
+  lower costs and a separate discount rate for new nuclear (to add to `new_build`). 2040 only:
+  `patex.brownfield_run` starts from the -imp-cc 2035 network.
+
+- [ ] **Weather-year runs** (user, 2026-12-15): `…-imp-cc-wy{2023,2010,1996,2009,2020}`, 2040 only,
+  3h (fork `84dcb3dd`, `docs/energy.md` "Other weather years"); Lemaitre4 jobs 8283493-502. Check
+  the composed networks, release the solves, validate, compare costs, capacities, prices and
+  the break-even cost of new nuclear with wy2023.
 
 - [ ] **Bound the pool tie-break variables** (fork `solve_network` pool_terms): x, y have
   no upper bound, only the 0.2 EUR/MWh penalty; with crossover off the barrier can stop
