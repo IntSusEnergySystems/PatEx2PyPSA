@@ -7,6 +7,10 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-15 **-imp-cc at 1h** (user; fork `d1615d35`, overlay `...-imp-cc-1h-nic5.yaml`): same
+  settings as the 2h run, nic5 `hmem` (64 cores / 900000M), solved horizon by horizon with a
+  resume job. Launched.
+
 - 2026-12-14 **Domestic gas field capacity** (user; `import_limits.domestic_gas_capacity_fit`):
   each PatEx country's gas field capacity >= its domestic cap / 8760 h. GEM lists only the
   large fields (HU 156 MW for a 16.8 TWh cap in 2030; HR, CZ, SK, BE, BG, ES, FR, GR, SI

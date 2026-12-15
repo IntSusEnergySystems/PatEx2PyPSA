@@ -64,7 +64,8 @@ add, or move items to "Done" with the commit.
   -10 / +10 / +20 %) and `-imp-cc` at 2h: solved 2026-12-14/15 on Lemaitre4, optimal,
   prices checked in the prepare logs, copied back (md5), ledgers = -imp-al's. -imp-cc 3h
   report published 2026-12-15 as `reference-green_import/` (job 8282303). Figures: FINDINGS
-  2026-12-15. 1h: not launched, user to decide (nic5 `hmem`; estimate in NEXT_SESSION).
+  2026-12-15. 1h: launched 2026-12-15 on nic5 `hmem` (fork `d1615d35`; prep
+  11513786, solve 11513787, resume 11513788): validate, copy back, compare with 2h and 3h.
   Left: -sur-imp's validation (prices in the logs) was not redone; its online report removed.
   Left: the -hpt-tb report lacks the new electrification chart and the line-style
   change of the self-sufficiency chart, and the `Europe` region of the supply page
