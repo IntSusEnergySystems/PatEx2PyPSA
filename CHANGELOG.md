@@ -7,6 +7,13 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-15 **CAN Europe report page, revision** (user's comments): no key figures section
+  (imports by fuel moved to "Fossil fuel dependence"); gas origin for the EU only; smart
+  charging redrawn (flexible share of the fleet = Elia assumption, average day, effect on
+  expensive hours and price paid; no installed / plugged-in charger power); sources of the
+  2025 battery power and definitions of the nuclear shares stated; pumped hydro text
+  follows the yearly values (it can peak before the last horizon).
+
 - 2026-12-15 **CAN Europe report page** (user; Climact's "Report outputs_structure"):
   `scripts/can_report_data.py` (solved networks + 2025 statistics ->
   `results/<run>/can_report_data.json`) and `scripts/build_can_report.py` (one page,
