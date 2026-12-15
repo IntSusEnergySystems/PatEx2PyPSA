@@ -7,6 +7,15 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-15 **CAN Europe report page** (user; Climact's "Report outputs_structure"):
+  `scripts/can_report_data.py` (solved networks + 2025 statistics ->
+  `results/<run>/can_report_data.json`) and `scripts/build_can_report.py` (one page,
+  `results/<run>/can_report/index.html`). Charts of the pypsa2html report are read from its
+  built EU pages; new: gas by sector, gas origin EU / Europe, seasonal gas storage, use of
+  batteries and pumped hydro, smart charging, flexible electrolysis and ammonia, nuclear.
+  Gas in bcm (10 TWh, NCV), oil in Mtoe. Gas store levels are shown above the yearly
+  minimum: the start level of a cyclic store is free.
+
 - 2026-12-15 **Report: recent PV / wind pace over 2023-2025** (user; was 2021-2025):
   `TREND_YEARS` in `scripts/build_statistics_2025.py`; the legend of the line now states
   the years (pypsa2html `keyfigures._pace_years`, read from the source text), fork

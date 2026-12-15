@@ -10,6 +10,11 @@ add, or move items to "Done" with the commit.
 
 ## Next
 
+- [ ] **T49 CAN Europe report page** (user, 2026-12-15; `scripts/can_report_data.py`, then
+  `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h, not
+  published. To add: new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
+  flexibility (Elia reference vs High Flex, V2G). National nuclear plans: official sources
+  still to read.
 - [ ] **T48 Rebuild the key-figures pages** (user, 2026-12-15: together with the other
   report changes to come, not before): recent PV / wind pace over 2023-2025. Per run:
   `build_statistics_2025.py ... --trend-only` on its `statistics_2025.csv` (locally), copy

@@ -1,0 +1,782 @@
+"""The CAN Europe report page: one HTML page with the indicators asked for by Climact
+("Report outputs_structure"), from one run.
+
+Charts of the pypsa2html report are read from its built pages (same data, same colours,
+same chart functions); the indicators it does not have come from
+``can_report_data.json`` (``can_report_data.py``). Every number of the text is computed.
+
+    PYTHONPATH=../pypsa2html/src python ../PATEX2PYPSA/PATEX_PyPSA/scripts/build_can_report.py \\
+        . <run> --scenario "Reference, with green imports" [--full-report URL]
+
+Writes ``results/<run>/can_report/index.html``. Needs the run's built report
+(``results/<run>/html``); opens no network.
+"""
+
+import argparse
+import base64
+import html
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+from pypsa2html.charts import phaseout
+from pypsa2html.charts.keyfigures import _KF_POWER_PANELS, _capacity_panels, info_icon, trend_lines
+from pypsa2html.report.render import PLOTLY_CDN, figure_to_html
+
+REF = 2025
+#: 1 bcm of natural gas = 36 PJ (lower heating value; 40 MJ/m3 gross x 0.9)
+TWH_PER_BCM = 10.0
+TWH_PER_MTOE = 11.63
+#: Directive (EU) 2023/1791, Art. 4: EU27 final energy consumption in 2030 [Mtoe]
+EED_2030 = 763.0
+#: Commission, Nuclear Illustrative Programme 2025: EU capacity [GWe]
+PINC = {2025: 98.0, 2050: 109.0}
+
+INK, MUTED, GRID = "#1d2b2a", "#5d6b69", "#e3e3e3"
+GAS_SECTORS = {
+    "Industry: energy": "#7b4fa3", "Industry: feedstock": "#c9a0dc",
+    "Buildings": "#2b7bba", "Power and heat plants": "#e05b09",
+    "Hydrogen production": "#bf13a0", "Transport and shipping": "#2a9d6f",
+    "Agriculture": "#b8a100", "Energy sector and other transformation": "#a0a0a0",
+}
+ORIGINS = {"domestic": ("Domestic production", "#4d9221"),
+           "neighbours": ("Norway, United Kingdom and Switzerland (net)", "#5e3c99"),
+           "world": ("Rest of the world", "#e08214")}
+NUCLEAR = {"FR": ("France", "#ff8c00"), "ES": ("Spain", "#2b7bba"), "SE": ("Sweden", "#7b4fa3"),
+           "CZ": ("Czechia", "#2a9d6f"), "FI": ("Finland", "#bf13a0"),
+           "SK": ("Slovakia", "#8c510a"), "": ("Other countries", "#a0a0a0")}
+
+
+# -- data of the built report -------------------------------------------------
+
+def decode(o):
+    """Plotly's base64 arrays -> lists."""
+    if isinstance(o, dict):
+        if "bdata" in o and "dtype" in o:
+            return np.frombuffer(base64.b64decode(o["bdata"]), dtype=o["dtype"]).tolist()
+        return {k: decode(v) for k, v in o.items()}
+    return [decode(v) for v in o] if isinstance(o, list) else o
+
+
+class BuiltReport:
+    """Figures embedded in the EU pages of a pypsa2html report."""
+
+    def __init__(self, folder, run):
+        self.folder, self.run, self.pages = folder, run, {}
+
+    def figures(self, page, section):
+        if page not in self.pages:
+            self.pages[page] = (self.folder / f"EU_{page}_{self.run}.html").read_text()
+        text = self.pages[page]
+        start = text.index(f'class="p2h-section" id="{section}"')
+        end = text.find('<section class="p2h-section"', start)
+        text, out, dec = text[start:end if end > 0 else None], [], json.JSONDecoder()
+        for m in re.finditer(r'Plotly\.newPlot\(\s*"[^"]+",\s*', text):
+            data, pos = dec.raw_decode(text, m.end())
+            layout, _ = dec.raw_decode(text, re.compile(r"[\s,]*").match(text, pos).end())
+            layout.pop("template", None)
+            out.append(go.Figure(decode(data), decode(layout), skip_invalid=True))
+        return out
+
+    def table(self, page, section, variant=None):
+        """Series x year of one figure (of one entry of its dropdown)."""
+        fig = self.figures(page, section)[0]
+        if variant is None:
+            shown = [t.visible is not False for t in fig.data]
+        else:
+            button = next(b for m in fig.layout.updatemenus for b in m.buttons if b.label == variant)
+            shown = button.args[0]["visible"]
+        rows = {}
+        for t, on in zip(fig.data, shown):
+            if on and t.name:
+                for x, y in zip(t.x, t.y):
+                    rows.setdefault(re.sub(r"\s+", " ", t.name), {})[int(x)] = float(y)
+        return pd.DataFrame(rows).T.sort_index(axis=1)
+
+
+# -- charts -------------------------------------------------------------------
+
+def finish(fig, unit, height=420, legend=True):
+    fig.update_layout(
+        height=height, font={"size": 13, "color": INK, "family": "system-ui, sans-serif"},
+        margin={"l": 60, "r": 24, "t": 36, "b": 40}, paper_bgcolor="white", title=None,
+        showlegend=legend, hoverlabel={"font": {"size": 13}},
+        legend={"orientation": "h", "yanchor": "top", "y": -0.12, "x": 0, "title": None})
+    if unit:
+        fig.update_yaxes(title_text=unit, row=1, col=1) if fig._grid_ref else \
+            fig.update_yaxes(title_text=unit)
+    return fig
+
+
+def shade(fig, n=1):
+    """Grey band on the statistics year of categorical axes."""
+    for i in range(1, n + 1):
+        ax = "" if i == 1 else str(i)
+        fig.add_shape(type="rect", xref=f"x{ax}", yref=f"y{ax} domain", x0=-.5, x1=.5, y0=0, y1=1,
+                      fillcolor="rgba(128,128,128,0.12)", line_width=0, layer="below")
+    return fig
+
+
+def stacked(table, colours, unit, *, factor=1.0, twh=False, totals=True, height=420,
+            band=True):
+    """Stacked bars of a series x year table; ``factor`` converts it to ``unit``."""
+    fig = go.Figure()
+    years = [str(c) for c in table.columns]
+    for name in table.index:
+        if table.loc[name].abs().sum() < 1e-9:
+            continue
+        raw = table.loc[name].astype(float)
+        extra = " (%{customdata:,.0f} TWh)" if twh else ""
+        fig.add_bar(x=years, y=(raw * factor).round(2), name=name, marker_color=colours[name],
+                    marker_line={"color": "white", "width": 1.5}, customdata=raw.to_numpy(), width=.62,
+                    hovertemplate=f"{html.escape(name)}: %{{y:,.1f}} {unit}{extra}<extra></extra>")
+    if totals:
+        total = table.clip(lower=0).sum() * factor
+        fig.add_scatter(x=years, y=total, mode="text", text=[f"<b>{v:,.0f}</b>" for v in total],
+                        textposition="top center", showlegend=False, hoverinfo="skip")
+        fig.update_yaxes(range=[min(0, float((table.clip(upper=0).sum() * factor).min()) * 1.1),
+                                float(total.max()) * 1.12])
+    fig.update_layout(barmode="relative", hovermode="x unified")
+    finish(fig, unit, height)
+    return shade(fig) if band else fig
+
+
+def lines(table, colours, unit, *, height=380):
+    fig = go.Figure()
+    for name in table.index:
+        s = table.loc[name].dropna()
+        fig.add_scatter(x=list(s.index), y=s.round(2), name=name, mode="lines+markers",
+                        line={"color": colours[name], "width": 2.5}, marker={"size": 8},
+                        hovertemplate=f"{html.escape(name)}: %{{y:,.1f}} {unit}<extra></extra>")
+    fig.update_layout(hovermode="x unified")
+    fig.update_xaxes(tickvals=list(table.columns))
+    fig.update_yaxes(rangemode="tozero")
+    return finish(fig, unit, height)
+
+
+def panels(items, *, height=320, names=None):
+    """Small multiples: ``[(title, unit, series x year table, colours)]``."""
+    fig = make_subplots(rows=1, cols=len(items), subplot_titles=[i[0] for i in items],
+                        horizontal_spacing=.09)
+    seen = set()
+    for c, (_title, unit, table, colours) in enumerate(items, 1):
+        for name in table.index:
+            s = table.loc[name].dropna()
+            fig.add_bar(x=[str(y) for y in s.index], y=s.round(2), name=name, legendgroup=name,
+                        showlegend=name not in seen, marker_color=colours[name],
+                        hovertemplate=f"%{{x}}: %{{y:,.1f}} {unit}<extra>{html.escape(name)}</extra>",
+                        row=1, col=c)
+            seen.add(name)
+        fig.update_xaxes(type="category", categoryorder="array",
+                         categoryarray=[str(y) for y in table.columns], row=1, col=c)
+        fig.update_yaxes(title_text=unit, rangemode="tozero", row=1, col=c)
+    fig.update_layout(barmode="group", bargap=.3)
+    return finish(fig, None, height, legend=len(seen) > 1)
+
+
+def data_table(table, unit, decimals=0, extra=None):
+    """The numbers of a chart, folded under it; ``extra`` = (unit, factor)."""
+    blocks = [(unit, 1.0)] + ([extra] if extra else [])
+    head = "".join(f"<th>{c}</th>" for c in table.columns)
+    body = ""
+    for u, f in blocks:
+        for name, row in table.iterrows():
+            cells = "".join("<td>–</td>" if pd.isna(v) else f"<td>{num(v * f, decimals)}</td>"
+                            for v in row)
+            body += f"<tr><th>{html.escape(str(name))}</th><td class='u'>{u}</td>{cells}</tr>"
+    return (f"<details><summary>Data table</summary><div class='scroll'><table><thead><tr><th></th>"
+            f"<th>Unit</th>{head}</tr></thead><tbody>{body}</tbody></table></div></details>")
+
+
+def num(v, decimals=0):
+    text = f"{v:,.{decimals}f}".replace(",", " ").replace("-", "−")
+    return text[1:] if text.startswith("−") and not re.search("[1-9]", text) else text
+
+
+def figure(title, fig, note="", table="", info=""):
+    body = figure_to_html(fig).replace('"displaylogo": false', '"displayModeBar": false')
+    return (f"<figure><figcaption>{html.escape(title)}{info_icon(info) if info else ''}</figcaption>"
+            f"{body}{f'<p class=note>{note}</p>' if note else ''}{table}</figure>")
+
+
+# -- the page -----------------------------------------------------------------
+
+def phaseout_chart(source, fuel, unit, factor):
+    """The report's supplier chart in ``unit`` (oil: not the security view)."""
+    fig = source.figures("supply", "supply_phaseout")[{"gas": 0, "oil": 1}[fuel]]
+    for t in fig.data:
+        twh = np.array(t.y, dtype=float)
+        t.customdata, t.y = twh, (twh * factor).round(2)
+        t.hovertemplate = (f"{html.escape(t.name)}: %{{y:,.0f}} {unit} "
+                           "(%{customdata:,.0f} TWh)<extra></extra>")
+    fig.layout.shapes, fig.layout.annotations = [], []
+    fig.add_vrect(x0=REF, x1=REF + 2.5, fillcolor="rgba(128,128,128,0.12)", line_width=0,
+                  layer="below")
+    fig.update_layout(hovermode="x unified")
+    finish(fig, unit, 500)
+    fig.update_layout(legend={"traceorder": "reversed"})
+    return fig
+
+
+def build(root, run, scenario, full_report):
+    results = root / "results" / run
+    data = json.loads((results / "can_report_data.json").read_text())
+    if data["run"] != run:
+        raise SystemExit("can_report_data.json belongs to another run")
+    src = BuiltReport(results / "html", run)
+    model, stat = {int(k): v for k, v in data["horizons"].items()}, data["statistics"]
+    horizons = sorted(model)
+    years, last = [REF, *horizons], horizons[-1]
+    bcm, mtoe = 1 / TWH_PER_BCM, 1 / TWH_PER_MTOE
+
+    def over(get, ref=None):
+        """Series over the years; the statistics year is ``ref`` (or missing)."""
+        return pd.Series({REF: np.nan if ref is None else ref, **{h: get(model[h]) for h in horizons}})
+
+    # -- indicators
+    res = src.table("key_figures", "key_figures_res_share")
+    res_final, res_elec = res.loc["Gross final energy consumption"], res.loc["Electricity (RES-E)"]
+    electrified = src.table("key_figures", "key_figures_electrification")
+    all_sectors = electrified.loc["All sectors (energy uses)"]
+    by_sector = src.table("fec", "fec_by_sector", "All energies").drop(index="Total")
+    by_carrier = src.table("fec", "fec_by_carrier", "All sectors")
+    ambient = by_carrier.loc["Ambient heat"]
+    # EU methodology (final energy consumption, Europe 2020-2030): no non-energy use, no
+    # maritime bunkers, no ambient heat; international aviation included
+    sectors = pd.DataFrame({
+        "Industry": by_sector.loc["Industry"],
+        "Buildings": by_sector.loc[["Residential and Tertiary", "Tertiary"]].sum(),
+        "Transport": by_sector.loc[["Domestic transport", "Rail Network"]].sum(),
+        "Aviation": by_sector.loc["Aviation bunkers"],
+        "Agriculture": by_sector.loc["Agriculture"]}).T[years]
+    for name, code in (("Buildings", "Residential and Tertiary"), ("Industry", "Industry"),
+                       ("Agriculture", "Agriculture")):
+        own = src.table("fec", "fec_by_carrier", code)
+        if "Ambient heat" in own.index:
+            sectors.loc[name] -= own.loc["Ambient heat"].reindex(years).fillna(0.0)
+    final = sectors.sum()
+    others = by_sector.loc[["Non-energy", "Maritime bunkers", "Energy"]].sum()[years]
+    if (by_sector.sum()[years] - ambient[years] - others - final).abs().max() > 1.0:
+        raise ValueError("final energy by sector and by carrier do not match")
+    mix = src.table("key_figures", "key_figures_elec_mix").drop(index="Total")
+    generation = mix.drop(index="Net imports", errors="ignore").sum()[years]
+
+    origin = {r: pd.DataFrame({o: over(lambda m: m["gas_supply"][r][o], stat["gas_supply"][r][o])
+                               for o in ORIGINS}).T for r in ("EU", "Europe")}
+    fossil_gas = origin["EU"].sum()
+    net = pd.DataFrame({
+        "Fossil gas": over(lambda m: m["net_imports"]["gas"], stat["net_imports"]["gas"]),
+        "Oil": over(lambda m: m["net_imports"]["oil"], stat["net_imports"]["oil"]),
+        "Coal": over(lambda m: 0.0, stat["net_imports"]["coal"]),
+        "Green hydrogen and derived fuels": over(lambda m: sum(m["green_imports"].values()), 0.0),
+    }).T
+    if imports_coal(src):
+        raise ValueError("the run imports coal: add it to the import chart")
+    fossil = net.loc[["Fossil gas", "Oil", "Coal"]].sum()
+    gas = pd.DataFrame({y: (stat if y == REF else model[y])["gas_by_sector"] for y in years})
+    gas = gas.reindex(list(GAS_SECTORS)).fillna(0.0)
+    green_gas = gas.sum() - fossil_gas
+
+    nuc_gw = pd.DataFrame({y: (stat if y == REF else model[y])["nuclear"]["gw"] for y in years}
+                          ).fillna(0.0)
+    nuc = {k: over(lambda m: m["nuclear"][k], stat["nuclear"][k]) for k in ("twh", "heat_twh")}
+    primary = over(lambda m: m["primary"], stat["primary"])
+    nuc_share = pd.DataFrame({"Electricity generation": 100 * nuc["twh"] / generation,
+                              "Primary energy (reactor heat)": 100 * nuc["heat_twh"] / primary,
+                              "Final energy (nuclear electricity)": 100 * nuc["twh"] / final}).T
+    store = lambda t, k, ref=None: over(lambda m: m["storage"][t][k], ref)  # noqa: E731
+    ev = lambda k: pd.Series({h: model[h]["ev"][k] for h in horizons})  # noqa: E731
+    change = lambda s: 100 * (s[last] / s[REF] - 1)  # noqa: E731
+
+    # -- renewables
+    cap = src.table("key_figures", "key_figures_capacity_overview")
+    power_panels = [p for p in _KF_POWER_PANELS if p[0] in ("Solar PV", "Wind")]
+    names = {t[:1].upper() + t[1:]: t for _p, ts in power_panels for t in ts}
+    fleet = cap.loc[[n for n in names if n in cap.index]].rename(index=names)[years] * 1e3
+    fleet.columns = [str(c) for c in fleet.columns]
+    trends = trend_lines(fleet, power_panels, REF, pd.Series(stat["pace_mw"]), target=last)
+    pace_years = "–".join(map(str, stat["pace_years"]))
+    fig_cap = _capacity_panels(fleet, power_panels, unit="GW", lines=trends, ref_year=REF,
+                               pace_years=pace_years)
+    finish(fig_cap, None, 480)
+    shade(fig_cap, 2)
+    rate = {p: {k: r / 1e3 for k, _v, r in ls} for p, ls in trends.items()}
+    pv = fleet.loc[[i for i in fleet.index if i.startswith("solar")]].sum() / 1e3
+    wind = fleet.loc[["onshore wind", "offshore wind"]].sum() / 1e3
+
+    fig_res = panels([("Final energy", "%", pd.DataFrame({"Share": res_final}).T[years],
+                       {"Share": "#2a9d8f"}),
+                      ("Electricity", "%", pd.DataFrame({"Share": res_elec}).T[years],
+                       {"Share": "#2a9d8f"})])
+    fig_res.update_traces(texttemplate="%{y:.0f} %", textposition="outside", cliponaxis=False)
+    fig_res.update_yaxes(range=[0, 112])
+    shade(fig_res, 2)
+    fig_mix = src.figures("key_figures", "key_figures_elec_mix")[0]
+    fig_mix.update_layout(hovermode="x unified")
+    finish(fig_mix, "TWh/year", 480)
+    fig_mix.update_layout(legend={"traceorder": "reversed"})
+    keep = {"Buildings (residential and tertiary)": ("Buildings", "#2b7bba"),
+            "Industry (energy uses)": ("Industry", "#7b4fa3"),
+            "Transport (road and rail)": ("Transport (road and rail)", "#2a9d6f"),
+            "All sectors (energy uses)": ("All sectors, incl. aviation and shipping", "#1d2b2a")}
+    el = electrified.loc[list(keep), years].rename(index={k: v[0] for k, v in keep.items()})
+    fig_el = lines(el, dict(keep.values()), "%")
+
+    # -- efficiency
+    sector_colours = {"Industry": "#7b4fa3", "Buildings": "#2b7bba", "Transport": "#2a9d6f",
+                      "Aviation": "#e08214", "Agriculture": "#b8a100"}
+    fig_fec = stacked(sectors, sector_colours, "Mtoe", factor=mtoe, twh=True, height=460)
+    fig_fec.add_scatter(x=["2030"], y=[EED_2030], mode="markers", name="EU target for 2030 (763 Mtoe)",
+                        marker={"symbol": "line-ew", "size": 70, "line": {"width": 3, "color": "#c0392b"}},
+                        hovertemplate="EU target: 763 Mtoe<extra></extra>")
+    gap = final[2030] * mtoe - EED_2030 if 2030 in final else np.nan
+
+    # -- gas
+    fig_gas = stacked(gas, GAS_SECTORS, "bcm", factor=bcm, twh=True, height=500)
+    fig_gas.add_scatter(x=[str(h) for h in horizons], y=fossil_gas[horizons] * bcm, name="of which fossil gas",
+                        mode="markers", marker={"symbol": "diamond", "size": 12, "color": INK,
+                                                "line": {"color": "white", "width": 2}},
+                        hovertemplate="of which fossil: %{y:,.1f} bcm<extra></extra>")
+    fig_origin = make_subplots(rows=1, cols=2, subplot_titles=[
+        "EU", "Europe (EU, Norway, UK, Switzerland)"], horizontal_spacing=.09, shared_yaxes=True)
+    for c, r in enumerate(("EU", "Europe"), 1):
+        for o, (label, colour) in ORIGINS.items():
+            if origin[r].loc[o].abs().sum() < 1e-6:
+                continue
+            fig_origin.add_bar(
+                x=[str(y) for y in years], y=(origin[r].loc[o] * bcm).round(2), name=label,
+                legendgroup=o, showlegend=c == 1, marker_color=colour, customdata=origin[r].loc[o],
+                marker_line={"color": "white", "width": 1.5},
+                hovertemplate=f"{label}: %{{y:,.1f}} bcm (%{{customdata:,.0f}} TWh)<extra></extra>",
+                row=1, col=c)
+    fig_origin.update_layout(barmode="stack", hovermode="x unified")
+    finish(fig_origin, "bcm", 420)
+    shade(fig_origin, 2)
+    origin_table = pd.concat([origin[r].rename(index={o: f"{r}: {v[0]}" for o, v in ORIGINS.items()})
+                              for r in origin])
+    origin_table = origin_table[origin_table.abs().sum(axis=1) > 1e-6]
+
+    fig_level = go.Figure()
+    greys = {REF: "#8a8a8a", **dict(zip(horizons, ["#f2b48c", "#e05b09", "#7f3305"]))}
+    for y in years:
+        s = stat["gas_level"] if y == REF else model[y]["storage"]["Gas storage"]["level"]
+        fig_level.add_scatter(
+            x=[f"2023-{pd.Timestamp(2023, 1, 1) + pd.Timedelta(days=d - 1):%m-%d}" for d in s["day"]],
+            y=np.array(s["twh"]) * bcm, name=f"{y} (statistics)" if y == REF else str(y), mode="lines",
+            line={"color": greys[y], "width": 2.5, "dash": "dash" if y == REF else "solid"},
+            hovertemplate=f"{y}: %{{y:,.1f}} bcm<extra></extra>")
+    fig_level.update_xaxes(tickformat="%b", hoverformat="%d %b")
+    fig_level.update_layout(hovermode="x unified")
+    finish(fig_level, "bcm above the yearly minimum", 400)
+    swing = over(lambda m: m["storage"]["Gas storage"]["swing"], max(stat["gas_level"]["twh"]))
+    storage_table = pd.DataFrame({
+        "Seasonal volume used (bcm)": swing * bcm,
+        "Gas withdrawn over the year, net of all sites (bcm)": store("Gas storage", "discharge") * bcm,
+        "Highest withdrawal rate (GW)": store("Gas storage", "power"),
+        "Seasonal volume as % of yearly gas demand": 100 * swing / gas.sum()}).T
+
+    # -- flexibility
+    tech = {"Batteries": "#2b7bba", "Pumped hydro": "#298c81"}
+    pumped = stat["pumped_hydro_twh"]
+    b25 = float(cap.loc["Battery power", REF])
+    phs_gw = store("Pumped hydro", "power", model[horizons[0]]["storage"]["Pumped hydro"]["power"])
+    use = {"power": pd.DataFrame({"Batteries": store("Batteries", "power", b25),
+                                  "Pumped hydro": phs_gw}).T,
+           "twh": pd.DataFrame({"Batteries": store("Batteries", "discharge"),
+                                "Pumped hydro": store("Pumped hydro", "discharge", pumped)}).T,
+           "hours": pd.DataFrame({"Batteries": store("Batteries", "full_load_hours"),
+                                  "Pumped hydro": store("Pumped hydro", "full_load_hours",
+                                                        1e3 * pumped / phs_gw[REF])}).T}
+    fig_use = panels([("Installed discharge power", "GW", use["power"], tech),
+                      ("Electricity returned to the grid", "TWh/year", use["twh"], tech),
+                      ("Hours of use at full power", "hours/year", use["hours"], tech)], height=380)
+    shade(fig_use, 3)
+    use_table = pd.concat([use["power"].rename(index=lambda i: f"{i}: power (GW)"),
+                           use["twh"].rename(index=lambda i: f"{i}: discharge (TWh/year)"),
+                           use["hours"].rename(index=lambda i: f"{i}: full-load hours")])
+    energy = pd.DataFrame({
+        "Batteries": store("Batteries", "energy", float(
+            src.table("key_figures", "key_figures_storage_overview").loc["Grid-scale battery", REF])),
+        "Hydrogen storage": store("Hydrogen storage", "energy", 0.0)}).T / 1e3
+    fig_energy = panels([(n, "TWh", energy.loc[[n]], {n: c}) for n, c in (
+        ("Batteries", "#2b7bba"), ("Hydrogen storage", "#bf13a0"))])
+    fig_energy.update_layout(showlegend=False)
+    shade(fig_energy, 2)
+
+    smart, other, free = "Steered by the power market", "Other charging", "Same energy, none steered"
+    evc = {smart: "#2a9d6f", other: "#9fc4e8"}
+    cars = pd.DataFrame({smart: ev("steered_million"), other: ev("fleet_million") - ev("steered_million")}).T
+    twh = pd.DataFrame({smart: ev("smart_twh"), other: ev("other_twh")}).T
+    fig_fleet = make_subplots(rows=1, cols=3, horizontal_spacing=.1, subplot_titles=[
+        "Electric cars and vans", "Charging energy", "Power of the steered chargers"])
+    for c, (t, unit) in enumerate(((cars, "million"), (twh, "TWh/year")), 1):
+        for name in t.index:
+            fig_fleet.add_bar(x=[str(h) for h in horizons], y=t.loc[name].round(1), name=name,
+                              legendgroup=name, showlegend=c == 1, marker_color=evc[name],
+                              marker_line={"color": "white", "width": 1.5},
+                              hovertemplate=f"{name}: %{{y:,.1f}} {unit}<extra></extra>", row=1, col=c)
+        fig_fleet.update_yaxes(title_text=unit, row=1, col=c)
+    for key, name, colour in (("charger_gw", "Installed", "#b7ddcd"),
+                              ("available_mean_gw", "Plugged in, average", "#5bb795"),
+                              ("smart_peak_gw", "Highest draw", "#14694a")):
+        fig_fleet.add_bar(x=[str(h) for h in horizons], y=ev(key).round(1), name=name, marker_color=colour,
+                          offsetgroup=name, hovertemplate=f"{name}: %{{y:,.0f}} GW<extra></extra>",
+                          row=1, col=3)
+    fig_fleet.update_yaxes(title_text="GW", row=1, col=3)
+    # stacks in the first two panels, groups in the third (distinct offset groups)
+    fig_fleet.update_layout(barmode="stack")
+    finish(fig_fleet, None, 400)
+    width = .26
+    for i, t in enumerate([t for t in fig_fleet.data if t.xaxis == "x3"]):
+        t.update(width=width, offset=(i - 1.5) * width, base=[0.0] * len(t.x))  # base: not stacked
+    fig_day = make_subplots(rows=1, cols=len(horizons), subplot_titles=[str(h) for h in horizons],
+                            shared_yaxes=True, horizontal_spacing=.04)
+    for c, h in enumerate(horizons, 1):
+        d = model[h]["ev"]["day"]
+        x = [f"{i:02d}:00" for i in d["hour"]]
+        for name, key in ((other, "other"), (smart, "smart")):
+            fig_day.add_bar(x=x, y=d[key], name=name, legendgroup=name, showlegend=c == 1,
+                            marker_color=evc[name], marker_line={"color": "white", "width": 1},
+                            hovertemplate=f"{name}: %{{y:,.0f}} GW<extra></extra>", row=1, col=c)
+        fig_day.add_scatter(x=x, y=d["unsteered"], name=free, legendgroup=free, showlegend=c == 1,
+                            mode="lines", line={"color": INK, "width": 2, "dash": "dash"},
+                            hovertemplate=f"{free}: %{{y:,.0f}} GW<extra></extra>", row=1, col=c)
+    fig_day.update_layout(barmode="stack", hovermode="x unified", bargap=.08)
+    finish(fig_day, "GW", 380)
+    ev_table = pd.DataFrame({
+        "Share of the fleet steered by the market (%)": 100 * ev("market_share"),
+        "Electricity price paid, steered charging (EUR/MWh)": ev("price_smart"),
+        "Electricity price paid, other charging (EUR/MWh)": ev("price_other"),
+        "Charging in the 5 % dearest hours (GW)": ev("scarce_gw"),
+        "Same, if none were steered (GW)": ev("scarce_unsteered_gw"),
+        "Highest charging power of the year (GW)": ev("peak_gw"),
+        "Same, if none were steered (GW) ": ev("peak_unsteered_gw")}).T
+
+    flex = lambda t, k: pd.Series({h: model[h]["flexible_industry"][t][k] for h in horizons})  # noqa: E731
+    flex_colours = {"Electrolysis": "#bf13a0", "Ammonia synthesis": "#46caf0"}
+    fig_flex = panels([
+        ("Electricity used", "TWh/year", pd.DataFrame({t: flex(t, "twh") for t in flex_colours}).T,
+         flex_colours),
+        ("of which moved in time", "TWh/year",
+         pd.DataFrame({t: flex(t, "shifted_twh") for t in flex_colours}).T, flex_colours)])
+    flat = flex("Electrolysis", "mean_gw")[last], flex("Electrolysis", "scarce_gw")[last]
+    ind = model[last]["flexible_industry"]["industry_electricity"]
+    if not ind["flat"]:
+        raise ValueError("industry electricity is no longer a flat load: revise the text")
+    flex_table = pd.concat([pd.DataFrame({
+        f"{t}: electricity used (TWh/year)": flex(t, "twh"),
+        f"{t}: moved in time (TWh/year)": flex(t, "shifted_twh"),
+        f"{t}: installed (GW of electricity)": flex(t, "power_gw")}).T for t in flex_colours])
+
+    # -- nuclear
+    main = [c for c in NUCLEAR if c]
+    fleet_n = pd.DataFrame({NUCLEAR[c][0]: nuc_gw.loc[c] for c in main if c in nuc_gw.index}).T
+    fleet_n.loc["Other countries"] = nuc_gw.drop(index=main, errors="ignore").sum()
+    total_n = fleet_n.sum()
+    fig_nuc = go.Figure()
+    for name, colour in NUCLEAR.values():
+        if name in fleet_n.index:
+            fig_nuc.add_bar(x=years, y=fleet_n.loc[name].round(2), name=name, marker_color=colour,
+                            width=2.8, marker_line={"color": "white", "width": 1.5},
+                            hovertemplate=f"{name}: %{{y:,.1f}} GW<extra></extra>")
+    fig_nuc.add_scatter(x=list(PINC), y=list(PINC.values()), mode="lines+markers",
+                        name="European Commission outlook (2025 and 2050)",
+                        line={"color": "#c0392b", "width": 2, "dash": "dot"}, marker={"size": 9},
+                        hovertemplate="Commission outlook: %{y:,.0f} GW<extra></extra>")
+    fig_nuc.update_layout(barmode="stack")
+    fig_nuc.update_xaxes(tickvals=[*years, 2050], ticktext=[
+        *(f"{y}<br><b>{total_n[y]:.0f} GW</b>" for y in years), "2050"])
+    fig_nuc.update_yaxes(range=[0, 125])
+    finish(fig_nuc, "GW", 480)
+    fig_nuc.update_layout(legend={"y": -0.17})
+    fig_nshare = lines(nuc_share, dict(zip(nuc_share.index, ("#ff8c00", "#7b4fa3", "#2b7bba"))), "%")
+
+    import_colours = {"Fossil gas": "#e05b09", "Oil": "#808080", "Coal": "#3c3c3c",
+                      "Green hydrogen and derived fuels": "#2a9d6f"}
+    fig_imports = stacked(net, import_colours, "TWh/year", height=440)
+
+    # -- text
+    def card(label, start, end, unit, sub=""):
+        return (f"<div class=card><div class=label>{label}</div><div class=big>{end}<span>{unit}</span></div>"
+                f"<div class=from>{REF}: {start}{unit}</div>{f'<div class=sub>{sub}</div>' if sub else ''}</div>")
+
+    cards = "".join([
+        card("Renewables in final energy", num(res_final[REF]), num(res_final[last]), " %"),
+        card("Renewables in electricity", num(res_elec[REF]), num(res_elec[last]), " %"),
+        card("Electricity in final energy", num(all_sectors[REF]), num(all_sectors[last]), " %"),
+        card("Final energy demand", num(final[REF] * mtoe), num(final[last] * mtoe), " Mtoe",
+             f"{num(change(final))} %"),
+        card("Fossil gas demand", num(fossil_gas[REF] * bcm), num(fossil_gas[last] * bcm), " bcm",
+             f"{num(change(fossil_gas))} %"),
+        card("Net fossil fuel imports", num(fossil[REF]), num(fossil[last]), " TWh",
+             f"{num(change(fossil))} %")])
+    key = pd.DataFrame({
+        "Renewables in gross final energy consumption (%)": res_final,
+        "Renewables in electricity (%)": res_elec,
+        "Electricity in final energy demand (%)": all_sectors,
+        "Final energy consumption, EU methodology (Mtoe)": final * mtoe,
+        "Fossil gas demand (bcm)": fossil_gas * bcm,
+        "Net imports of fossil gas (bcm)": net.loc["Fossil gas"] * bcm,
+        "Net imports of oil (Mtoe)": net.loc["Oil"] * mtoe,
+        "Net imports of coal (Mtoe)": net.loc["Coal"] * mtoe,
+        "Nuclear capacity (GW)": total_n,
+        "Nuclear in electricity generation (%)": nuc_share.iloc[0]}).T[years]
+    rows = "".join(f"<tr><th>{html.escape(n)}</th>" + "".join(f"<td>{num(v)}</td>" for v in r) + "</tr>"
+                   for n, r in key.iterrows())
+    key_table = (f"<div class=scroll><table class=key><thead><tr><th></th><th>{REF}<small>statistics</small></th>"
+                 + "".join(f"<th>{h}</th>" for h in horizons) + f"</tr></thead><tbody>{rows}</tbody></table></div>")
+
+    ru = stacked_suppliers(src, horizons)
+    r_need, p_need = rate["Solar PV"], rate["Wind"]
+    speed = lambda r: (f"{num(r['needed'])} GW a year are needed on average until {last}, against "  # noqa: E731
+                       f"{num(r['pace'])} GW a year in {pace_years}")
+    above = (f"{num(gap)} Mtoe above" if gap > 0 else f"{num(-gap)} Mtoe below")
+    world = origin["EU"].loc["world"]
+    sections = [
+        ("summary", "Key figures", f"Between {REF} and {last}, the EU cuts its net fossil fuel imports by "
+         f"{num(-change(fossil))} %", "", [
+            f"<div class=cards>{cards}</div>", key_table,
+            figure("Net imports of the EU by fuel", fig_imports,
+                   f"Net imports = imports minus exports, Norway and the UK included. In {last} the run also "
+                   f"imports {num(net.loc['Green hydrogen and derived fuels', last])} TWh of green hydrogen, "
+                   "ammonia and synthetic fuels.", data_table(net, "TWh/year"))]),
+        ("renewables", "Renewables and electrification",
+         f"Renewables grow from {num(res_elec[REF])} % to {num(res_elec[last])} % of electricity, and electricity "
+         f"from {num(all_sectors[REF])} % to {num(all_sectors[last])} % of energy use",
+         f"Solar reaches {num(pv[str(last)])} GW and wind {num(wind[str(last)])} GW in {last}. "
+         f"Solar: {speed(r_need)}. Wind: {speed(p_need)}.", [
+            figure("Share of renewable energy", fig_res,
+                   "Eurostat SHARES method: share of gross final energy consumption, and of electricity "
+                   "consumption. The electricity share can pass 100 % when the EU exports."
+                   if res_elec[last] > 100 else "Eurostat SHARES method.",
+                   data_table(pd.DataFrame({"Final energy": res_final, "Electricity": res_elec}).T, "%", 1)),
+            figure("Installed solar and wind capacity against today's pace", fig_cap,
+                   f"Dashed: average deployment needed from {REF} to {last}. Dotted: pace of {pace_years} "
+                   "continued (net additions, Ember).", data_table(fleet / 1e3, "GW")),
+            figure("Electricity supply", fig_mix, "", data_table(mix[years], "TWh/year")),
+            figure("Electricity in final energy use, by sector", fig_el,
+                   "Direct use of electricity, EV charging included. Ambient heat of heat pumps and non-energy "
+                   "uses are left out of the total.", data_table(el, "%", 1))]),
+        ("efficiency", "Energy efficiency",
+         f"Final energy demand falls by {num(-change(final))} % by {last}",
+         f"In 2030 demand is {num(final[2030] * mtoe)} Mtoe, {above} the EU target of 763 Mtoe." if gap == gap else "", [
+            figure("Final energy consumption by sector, EU methodology", fig_fec,
+                   "Scope of the Energy Efficiency Directive: international aviation included; non-energy uses, "
+                   "shipping and the ambient heat of heat pumps excluded.",
+                   data_table(sectors, "TWh/year", extra=("Mtoe", mtoe)))]),
+        ("gas", "Gas and oil dependence",
+         f"Fossil gas demand falls from {num(fossil_gas[REF] * bcm)} to {num(fossil_gas[last] * bcm)} bcm",
+         f"In {last}, {num(100 * world[last] / fossil_gas[last])} % of the EU's fossil gas still comes from outside "
+         f"Europe ({num(world[last] * bcm)} bcm, against {num(world[REF] * bcm)} bcm in {REF}).", [
+            figure("Gas demand by sector", fig_gas,
+                   f"All gas: fossil, biomethane and synthetic; the diamonds show the fossil part. Biomethane and "
+                   f"synthetic gas supply {num(green_gas[last] * bcm)} bcm in {last}. The {REF} bar is fossil gas only.",
+                   data_table(gas[gas.sum(axis=1) > 0], "TWh/year", extra=("bcm", bcm)),
+                   f"{REF}: plants from Eurostat's monthly gas statistics of 2025 (main activity producers); final uses "
+                   "from the 2024 energy balances, the latest; the grey part is the rest of the 2025 demand (energy "
+                   "sector, industrial cogeneration, hydrogen production in refineries, losses). The model has no "
+                   "separate item for it, nor for gas in agriculture."),
+            figure("Where the EU's and Europe's fossil gas comes from", fig_origin,
+                   "Seen from the EU, Norwegian and British gas is imported; seen from Europe it is domestic. "
+                   "Flows are net of exports.", data_table(origin_table, "TWh/year", extra=("bcm", bcm))),
+            figure("Gas: today's suppliers against future demand", phaseout_chart(src, "gas", "bcm", bcm),
+                   f"Each supplier is held at its {REF} level, except Norway and the UK (official production forecasts) "
+                   "and domestic production (the run). Where the black line falls below an area, that supply is no "
+                   f"longer needed. {ru['gas']} The order is a reading aid: the model does not choose between world suppliers.",
+                   info="Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
+                   "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
+                   "origin of its LNG: it is in other countries."),
+            figure("Oil: today's suppliers against future demand", phaseout_chart(src, "oil", "Mtoe", mtoe),
+                   f"Crude oil and products, read in the same way. {ru['oil']}"),
+            figure("Seasonal use of gas storage", fig_level,
+                   f"Gas in storage above the lowest point of the year. The seasonal volume goes from "
+                   f"{num(swing[REF] * bcm)} bcm in {REF} to {num(swing[last] * bcm)} bcm in {last}, while the available "
+                   f"storage capacity stays at {num(model[last]['storage']['Gas storage']['energy'] / 1e3 * bcm)} bcm.",
+                   data_table(storage_table, "", 1),
+                   "The model knows the weather of the whole year and has no filling obligation or security reserve, so "
+                   "it uses less storage than operators would. 2025: monthly stock changes, Eurostat.")]),
+        ("flexibility", "Flexibility",
+         f"Batteries grow from {num(b25)} to {num(use['power'].loc['Batteries', last])} GW; existing pumped hydro is used more",
+         f"In {last}, batteries return {num(use['twh'].loc['Batteries', last])} TWh to the grid and pumped hydro "
+         f"{num(use['twh'].loc['Pumped hydro', last])} TWh.", [
+            figure("Electricity storage: capacity and real use", fig_use,
+                   "Hours of use at full power = yearly discharge / installed power. Batteries: all sizes together; no "
+                   f"{REF} statistic of their discharge. Pumped hydro capacity is today's fleet.",
+                   data_table(use_table, "", 0),
+                   "Pumped hydro 2025: generation from pumped storage reported to Eurostat. The model dispatches with "
+                   "full knowledge of the year, so its use of pumped hydro is an upper estimate."),
+            figure("Energy capacity of batteries and hydrogen storage", fig_energy, "", data_table(energy, "TWh", 2)),
+            figure("Smart charging: fleet, energy and power", fig_fleet,
+                   f"In {last}, {num(ev('steered_million')[last])} of {num(ev('fleet_million')[last])} million electric cars "
+                   f"and vans charge when the power market asks for it ({num(100 * ev('market_share')[last])} %, Elia High "
+                   "Flex case extended beyond 2036). 11 kW per charger, 60 kWh per vehicle, no vehicle-to-grid.",
+                   data_table(pd.DataFrame({
+                       "Electric cars and vans (million)": ev("fleet_million"), "of which steered (million)": ev("steered_million"),
+                       "Steered charging (TWh/year)": ev("smart_twh"), "Other charging (TWh/year)": ev("other_twh"),
+                       "Steered chargers: installed (GW)": ev("charger_gw"), "plugged in, average (GW)": ev("available_mean_gw"),
+                       "highest draw (GW)": ev("smart_peak_gw"), "Batteries of the steered fleet (GWh)": ev("battery_gwh")}).T, "", 1)),
+            figure("Charging over the average day", fig_day,
+                   f"Blocks of three hours, UTC. Steered charging moves to midday solar hours and pays "
+                   f"{num(ev('price_smart')[last])} EUR/MWh in {last}, against {num(ev('price_other')[last])} for other charging. "
+                   f"It raises the highest charging power ({num(ev('peak_gw')[last])} GW, against "
+                   f"{num(ev('peak_unsteered_gw')[last])} GW unsteered), but lowers charging in the dearest hours from "
+                   f"{num(ev('scarce_unsteered_gw')[last])} to {num(ev('scarce_gw')[last])} GW.",
+                   data_table(ev_table, "", 0)),
+            figure("Flexible hydrogen and ammonia production", fig_flex,
+                   f"Moved in time = electricity used above the yearly average power. In the 5 % dearest hours of {last}, "
+                   f"electrolysers draw {num(flat[1])} GW instead of {num(flat[0])} GW on average. All other industrial "
+                   f"electricity ({num(ind['twh'])} TWh) is a constant load in the model: demand response in factories is "
+                   "not represented.", data_table(flex_table, "", 1))]),
+        ("nuclear", "Nuclear",
+         f"Nuclear capacity falls from {num(total_n[REF])} to {num(total_n[last])} GW, and from "
+         f"{num(nuc_share.iloc[0][REF])} % to {num(nuc_share.iloc[0][last])} % of electricity",
+         f"Its share of primary energy moves from {num(nuc_share.iloc[1][REF])} % to {num(nuc_share.iloc[1][last])} %: "
+         "this measure counts the heat of the reactors, and total primary energy falls as well.", [
+            figure("Installed nuclear capacity and the Commission's outlook", fig_nuc,
+                   f"The Commission expects 98 GW in 2025 and around 109 GW in 2050 (Nuclear Illustrative Programme, "
+                   f"2025); it gives no {last} value on its page, and the dotted line only joins the two points. This "
+                   "scenario keeps existing reactors and those under construction, with one 10-year extension, and "
+                   "builds no others: it stays below the Commission's outlook and leaves out new reactors planned by "
+                   "member states.", data_table(fleet_n, "GW", 1)),
+            figure("Share of nuclear", fig_nshare, "", data_table(nuc_share, "%", 1)),
+            "<div class=soon><strong>Sensitivity analysis in preparation.</strong> The effect of allowing new "
+            "reactors, for several construction costs, will be added here.</div>"]),
+    ]
+    modelled = len(data["modelled"])
+    method = f"""<ul>
+<li><b>Scenario.</b> {html.escape(scenario)}. Energy demand from the PatEx model (Climact); power, heat, gas and hydrogen
+supply optimised with PyPSA-Eur (University of Liège) for {", ".join(map(str, horizons))}, every 3 hours of a year.</li>
+<li><b>Region.</b> "EU" is the EU without Cyprus and Malta ({len(data["countries"])} countries, over 99 % of EU energy use).
+"Europe" adds Norway, the United Kingdom (Great Britain) and Switzerland ({modelled} countries).</li>
+<li><b>{REF}.</b> Grey bands are official statistics, not model results: Eurostat (gas and oil trade 2025, energy balances 2024, SHARES),
+Ember (electricity and capacities 2025).</li>
+<li><b>Units.</b> Lower heating value. 1 bcm of gas = 36 PJ = 10 TWh; 1 Mtoe = 11.63 TWh.</li>
+<li><b>References.</b> Energy efficiency target: Directive (EU) 2023/1791, Article 4. Nuclear outlook:
+<a href="https://energy.ec.europa.eu/topics/nuclear-energy/nuclear-investment-needs_en">European Commission, Nuclear investment needs</a>.
+Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
+</ul>"""
+    nav = "".join(f'<a href="#{i}">{t}</a>' for i, t, *_ in sections) + '<a href="#method">Method</a>'
+    main_html = ""
+    for k, (i, title, finding, lead, parts) in enumerate(sections):
+        main_html += (f'<section id="{i}"><p class=eyebrow>{title}</p><h2>{finding}</h2>'
+                      f"{f'<p class=lead>{lead}</p>' if lead else ''}{''.join(parts)}</section>")
+    link = f'<a class=full href="{html.escape(full_report)}">Full results</a>' if full_report else ""
+    page = PAGE.format(plotly=PLOTLY_CDN, css=CSS, nav=nav, link=link, scenario=html.escape(scenario),
+                       main=main_html, method=method, run=html.escape(run), span=f"{REF}–{last}")
+    target = results / "can_report" / "index.html"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(page, encoding="utf-8")
+    print(key.round(1).to_string())
+    print("EED 2030 gap", round(gap, 1), "| wrote", target, f"{len(page) / 1e6:.1f} MB")
+
+
+def imports_coal(src):
+    """Whether a horizon imports coal, from the report's per-vector import tables."""
+    src.figures("supply", "supply_phaseout")  # loads the page
+    text = src.pages["supply"]
+    rows = re.findall(r"<tr.*?</tr>", text[text.index('id="supply_imports"'):], re.S)
+    cells = [[re.sub("<.*?>", "", c).strip() for c in re.findall(r"<td.*?</td>", r, re.S)]
+             for r in rows]
+    coal = [c for c in cells if c and c[0] == "coal" and len(c) > 6]  # not the summary table
+    if not coal:
+        raise ValueError("no coal row in the import tables")
+    return any(c[1] != "0" or c[2] != "0" for c in coal)
+
+
+def stacked_suppliers(src, horizons):
+    """One sentence per fuel: the suppliers not needed any more at each horizon."""
+    out = {}
+    for fuel, k in (("gas", 0), ("oil", 1)):
+        fig = src.figures("supply", "supply_phaseout")[k]
+        areas = {t.name: dict(zip(map(int, t.x), t.y)) for t in fig.data if t.name in phaseout.GROUPS}
+        demand = next(dict(zip(map(int, t.x), t.y)) for t in fig.data if t.name not in phaseout.GROUPS)
+        gone, parts, partly = [], [], ""
+        for h in horizons:
+            level = sum(a[h] for a in areas.values())
+            new = []
+            for g in phaseout.GROUPS:  # top of the stack first
+                if g not in areas:
+                    continue
+                level -= areas[g][h]
+                if level < demand[h]:
+                    if g not in gone and h == horizons[0]:
+                        factor, unit = ((1 / TWH_PER_BCM, "bcm") if fuel == "gas"
+                                        else (1 / TWH_PER_MTOE, "Mtoe"))
+                        partly = (f" In {h}, {(demand[h] - level) * factor:.0f} of the "
+                                  f"{areas[g][h] * factor:.0f} {unit} of the {g} area are still needed.")
+                    break
+                if g not in gone:
+                    new.append(g)
+            gone += new
+            if new:
+                parts.append(f"{h}: {', '.join(new)}")
+        out[fuel] = f"No longer needed, from the top: {'; '.join(parts)}.{partly}" if parts else partly
+    return out
+
+
+CSS = """
+:root{--ink:#1d2b2a;--muted:#5d6b69;--line:#dfe5e3;--accent:#007a5e;--soft:#f3f7f5}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+header{background:#0d3b33;color:#fff;padding:3rem 0 2.6rem}header>div{padding:0 1.5rem}
+header>div,main,footer{max-width:1080px;margin:0 auto}
+header h1{font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.15;margin:0 0 .6rem;text-wrap:balance}
+header p{margin:0;color:#cfe3dc}
+nav{position:sticky;top:0;z-index:40;background:#fff;border-bottom:1px solid var(--line)}
+nav>div{max-width:1080px;margin:0 auto;display:flex;gap:1.3rem;overflow-x:auto;padding:.75rem 1.5rem;font-size:.92rem}
+nav a{color:var(--ink);text-decoration:none;white-space:nowrap}nav a:hover{color:var(--accent);text-decoration:underline}
+nav .full{margin-left:auto;color:var(--accent)}
+main{padding:0 1.5rem 2rem}
+section{padding:3.2rem 0 1.2rem;border-bottom:1px solid var(--line);scroll-margin-top:2.5rem}
+.eyebrow{margin:0;color:var(--accent);font-weight:600}
+h2{font-size:clamp(1.35rem,2.6vw,1.8rem);line-height:1.25;margin:.2rem 0 .6rem;max-width:34em;text-wrap:balance}
+.lead{font-size:1.06rem;max-width:44em;margin:0 0 1rem}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);border:1px solid var(--line);margin:1.4rem 0 1.8rem}
+.card{background:#fff;padding:1.1rem 1.2rem}.label{color:var(--muted);font-size:.92rem}
+.big{font-size:2.3rem;font-weight:650;line-height:1.2}.big span{font-size:1.1rem;font-weight:500}
+.from,.sub{color:var(--muted);font-size:.9rem}.sub{color:var(--accent);font-weight:600}
+figure{margin:2.4rem 0}figcaption{font-weight:650;font-size:1.08rem;margin-bottom:.3rem}
+.note{color:var(--muted);font-size:.93rem;max-width:50em;margin:.4rem 0}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{padding:.42rem .6rem;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+tbody th,thead th:first-child{text-align:left;font-weight:500;white-space:normal}td.u{color:var(--muted)}
+.key thead small{display:block;font-weight:400;color:var(--muted)}.key td:nth-child(2){background:#f1f1f1}
+details{margin:.5rem 0}summary{cursor:pointer;color:var(--accent);font-size:.92rem}
+.soon{background:var(--soft);padding:1.1rem 1.3rem;margin:1.5rem 0}
+#method li{margin:.5rem 0;max-width:52em}
+footer{padding:1.2rem 1.5rem 3rem;color:var(--muted);font-size:.82rem;overflow-wrap:anywhere}
+.p2h-info{position:relative;display:inline-flex;align-items:center;justify-content:center;width:1.15em;height:1.15em;
+margin-left:.45em;border:1px solid var(--accent);border-radius:50%;color:var(--accent);font:italic 600 .75rem/1 Georgia,serif;cursor:help}
+.p2h-info-pop{display:none;position:absolute;z-index:60;left:0;top:1.6em;width:min(26rem,70vw);padding:.7rem .85rem;background:#fff;
+color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.14);font:400 .86rem/1.45 system-ui,sans-serif}
+.p2h-info:hover .p2h-info-pop,.p2h-info:focus .p2h-info-pop{display:block}
+@media(max-width:720px){.cards{grid-template-columns:repeat(2,1fr)}.big{font-size:1.8rem}figure{overflow-x:auto}
+figure .plotly-graph-div{min-width:640px}}
+@media print{nav{display:none}figure{break-inside:avoid}}
+"""
+
+PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The EU energy system to 2040: key results</title>{plotly}<style>{css}</style></head><body>
+<header><div><h1>The EU energy system to 2040: key results</h1>
+<p>CAN Europe PAC 2.0 scenario, {span}. {scenario}.</p></div></header>
+<nav><div>{nav}{link}</div></nav>
+<main>{main}<section id="method"><p class=eyebrow>Method</p><h2>How to read these figures</h2>{method}</section></main>
+<footer>PatEx and PyPSA-Eur, University of Liège and Climact. Run {run}.</footer>
+</body></html>
+"""
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("pypsa_eur", type=Path)
+    p.add_argument("run")
+    p.add_argument("--scenario", default="Reference scenario")
+    p.add_argument("--full-report", default="", help="link to the pypsa2html report")
+    a = p.parse_args()
+    build(a.pypsa_eur, a.run, a.scenario, a.full_report)
