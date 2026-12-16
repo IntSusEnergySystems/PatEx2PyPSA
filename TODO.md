@@ -91,7 +91,9 @@ add, or move items to "Done" with the commit.
   (fork `docs/energy.md` "New nuclear plants"), overnight cost 8 000 / 6 500 / 5 000 / 4 000
   EUR/kW at 7 % (no separate rate for nuclear), runs `…-imp-cc-nuc{,-6500,-5000,-4000}`, 2040
   only from the -imp-cc 2035 network (`patex.brownfield_run`). Launched on Lemaitre4
-  2026-12-16: prep / solve 8286024 / 025, 026 / 027, 028 / 029, 030 / 031. When done: log line
+  2026-12-16: prep / solve 8286024 / 025, 026 / 027, 028 / 029, 030 / 031.
+  8 000 and 6 500 solved and copied back; 5 000 and 4 000 failed at the start (too many Gurobi
+  sessions), solves resubmitted as 8292496 / 8292497 behind weather-year solves. When done: log line
   `Nuclear new build 2040`, optimal, ledger, copy back, new nuclear GW per node, what it
   replaces, system cost against -imp-cc 2040, FINDINGS. The ±15 / ±30 % overlays are superseded.
 
