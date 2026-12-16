@@ -94,10 +94,10 @@ add, or move items to "Done" with the commit.
   lower costs and a separate discount rate for new nuclear (to add to `new_build`). 2040 only:
   `patex.brownfield_run` starts from the -imp-cc 2035 network.
 
-- [ ] **Weather-year runs** (user, 2026-12-15): `…-imp-cc-wy{2023,2010,1996,2009,2020}`, 2040 only,
-  3h (fork `84dcb3dd`, `docs/energy.md` "Other weather years"); Lemaitre4 jobs 8283493-502. 2023
-  solved; composed networks checked and the four others released on 12-16. Validate, compare costs, capacities, prices and
-  the break-even cost of new nuclear with wy2023.
+- [ ] **Weather-year runs** (user, 2026-12-15 / 16): `…-imp-cc-wy{2023,2010,1996,2009,2020}`,
+  2030, 2035 and 2040 all optimised with the same weather, 3h (fork `2aa9ee8d`, `docs/energy.md`
+  "Other weather years"); Lemaitre4 jobs 8284887-896. Check composed_2030, release the solves,
+  validate, compare costs, capacities, prices and the break-even cost of new nuclear with wy2023.
 
 - [ ] **Bound the pool tie-break variables** (fork `solve_network` pool_terms): x, y have
   no upper bound, only the 0.2 EUR/MWh penalty; with crossover off the barrier can stop
