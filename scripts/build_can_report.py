@@ -277,8 +277,11 @@ def figure(title, fig, note="", table="", info=""):
     if isinstance(table, DataTable):
         SHEETS.append((title, table.blocks))
     body = figure_to_html(fig).replace('"displaylogo": false', '"displayModeBar": false')
+    slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")[:60].strip("_")
     return (f"<figure><figcaption>{html.escape(title)}{info_icon(info) if info else ''}</figcaption>"
-            f"{body}{f'<p class=note>{note}</p>' if note else ''}{table}</figure>")
+            f"{body}<p class=save data-name=\"{slug}\" data-title=\"{html.escape(title)}\">Download chart: "
+            "<button type=button data-as=png>PNG</button><button type=button data-as=pdf>PDF</button></p>"
+            f"{f'<p class=note>{note}</p>' if note else ''}{table}</figure>")
 
 
 # -- the page -----------------------------------------------------------------
@@ -300,23 +303,43 @@ def phaseout_chart(source, fuel, unit, factor):
     return fig
 
 
-def mix_or_pie(fig, mix):
-    """Buttons on the stacked chart: all years (as it is), or the pie of one year."""
+def used_by_supplier(fig, years):
+    """Supply under the demand line of a supplier chart [TWh, group x year]: the stack
+    filled from the bottom up to the demand. Returns (available, used, demand)."""
+    table = pd.DataFrame({t.name: dict(zip(map(int, t.x), t.customdata)) for t in fig.data}).T[years]
+    available = table.loc[[t.name for t in fig.data if t.fillcolor]]  # bottom of the stack first
+    demand = table.drop(index=available.index).iloc[0]
+    below = available.cumsum().shift(fill_value=0.0)
+    used = (demand - below).clip(lower=0.0).where(lambda left: left < available, available)
+    if (short := (demand - used.sum()).abs().max()) > 1.0:
+        raise ValueError(f"supplier chart: {short:.1f} TWh of demand without a supplier")
+    return available, used, demand
+
+
+def supplier_table(available, used, demand):
+    return pd.concat([available[::-1].rename(index=lambda g: f"Available: {g}"),
+                      demand.to_frame("EU demand").T, used[::-1].rename(index=lambda g: f"Used: {g}")])
+
+
+def mix_or_pie(fig, mix, unit="TWh", factor=1.0):
+    """Buttons on the stacked chart: all years (as it is), or the pie of one year.
+    ``mix`` in TWh, shown in ``unit``."""
     colours = {t.name: t.fillcolor for t in fig.data if t.fillcolor}
     stack, years = len(fig.data), list(mix.columns)
     if missing := set(mix.index) - set(colours):
-        raise ValueError(f"electricity mix: no colour for {missing}")
+        raise ValueError(f"pie: no colour for {missing}")
     for y in years:
         s = mix[y].clip(lower=0.0)
         s = s[s > 0.0005 * s.sum()]
         share = 100 * s / s.sum()
-        fig.add_pie(labels=list(s.index), values=s.round(1), sort=False, direction="clockwise", hole=.45,
+        fig.add_pie(labels=list(s.index), values=(s * factor).round(2), customdata=s.round(0), sort=False, direction="clockwise", hole=.45,
                     marker={"colors": [colours[g] for g in s.index], "line": {"color": "white", "width": 1.5}},
                     text=[f"{g} {v:.0f} %" if v >= 1.5 else "" for g, v in share.items()], textinfo="text",
                     textposition="outside", visible=False, showlegend=False,
-                    title={"text": f"<b>{y}</b><br>{num(s.sum())} TWh", "font": {"size": 16}},
+                    title={"text": f"<b>{y}</b><br>{num(s.sum() * factor)} {unit}", "font": {"size": 16}},
                     domain={"x": [.15, .85], "y": [.06, .94]},
-                    hovertemplate="%{label}: %{value:,.0f} TWh (%{percent})<extra></extra>")
+                    hovertemplate=f"%{{label}}: %{{value:,.0f}} {unit} (%{{percent}})"
+                                  + ("" if unit == "TWh" else "<br>%{customdata:,.0f} TWh") + "<extra></extra>")
     shapes = [s.to_plotly_json() for s in fig.layout.shapes]
     notes = [a.to_plotly_json() for a in fig.layout.annotations]
     buttons = [{"label": "All years", "method": "update", "args": [
@@ -471,13 +494,19 @@ def build(root, run, scenario, full_report):
                         hovertemplate="of which fossil: %{y:,.1f} bcm<extra></extra>")
 
     fig_suppliers = phaseout_chart(src, "gas", "bcm", bcm)
-    suppliers = pd.DataFrame({t.name: dict(zip(map(int, t.x), t.customdata)) for t in fig_suppliers.data}).T[years]
-    suppliers = pd.concat([
-        suppliers.loc[[g for g in phaseout.GROUPS if g in suppliers.index]].rename(index=lambda g: f"Available: {g}"),
-        suppliers.loc[[n for n in suppliers.index if n not in phaseout.GROUPS]],
-        origin.rename(index={"domestic": "Used: EU production", "neighbours": "Used: Norway and the UK (net)",
-                             "world": "Used: rest of the world"})])
-    gap_gas = (suppliers.loc["EU demand of fossil gas"] - fossil_gas[years]).abs().max()
+    available, used, demand = used_by_supplier(fig_suppliers, years)
+    suppliers = supplier_table(available, used, demand)
+    mix_or_pie(fig_suppliers, used, "bcm", bcm)
+    neighbours = ["Norway", "United Kingdom"]
+    split = pd.DataFrame({"domestic": used.loc[phaseout.DOMESTIC], "neighbours": used.loc[neighbours].sum(),
+                          "world": used.drop(index=[phaseout.DOMESTIC, *neighbours]).sum()}).T
+    # 2025 differs: can_report_data.json books the EU's net sales to Switzerland elsewhere
+    if (off := (split - origin)[horizons].abs().max().max()) > 1.0:
+        raise ValueError(f"gas by supplier and gas by origin differ by {off:.1f} TWh")
+    fig_oil = phaseout_chart(src, "oil", "Mtoe", mtoe)
+    oil_available, oil_used, oil_demand = used_by_supplier(fig_oil, years)
+    mix_or_pie(fig_oil, oil_used, "Mtoe", mtoe)
+    gap_gas = (demand - fossil_gas[years]).abs().max()
     if gap_gas > 1.0:
         raise ValueError(f"gas demand of the report and of can_report_data.json differ by {gap_gas:.1f} TWh")
 
@@ -692,19 +721,23 @@ def build(root, run, scenario, full_report):
             figure("Gas: today's suppliers against future demand", fig_suppliers,
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
-                   f"longer needed. {ru['gas']} The table also gives the gas really used, by origin.",
+                   f"longer needed. {ru['gas']} The buttons show, for one year, the share of each "
+                   "supplier in the gas used.",
                    data_table(suppliers, "TWh/year", extra=("bcm", bcm)),
                    "Demand is met first by EU production, then by Norway and the UK, then by the rest of the world. This order "
                    "is a rule applied to the model's gas demand, not a result: the model sees almost the same price for "
                    "every origin, and the order between world suppliers is only a reading aid. EU production is limited to "
                    "national forecasts (TYNDP 2024 where there is none), restarted from 2025 statistics; it includes "
-                   "Romania's Neptun Deep field from 2027. Pipeline limits are not checked. In the table, the EU's net sales to "
-                   f"Switzerland in {REF} are deducted from the gas used from Norway and the UK, and from the supply of other countries. "
-                   "Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
+                   "Romania's Neptun Deep field from 2027. Pipeline limits are not checked. "
+                   "The split between world suppliers in the pie charts follows the order of the chart. Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
                    "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
                    "origin of its LNG: it is in other countries."),
-            figure("Oil: today's suppliers against future demand", phaseout_chart(src, "oil", "Mtoe", mtoe),
-                   f"Crude oil and products, read in the same way. {ru['oil']}"),
+            figure("Oil: today's suppliers against future demand", fig_oil,
+                   f"Crude oil and products, read in the same way, pie charts included. {ru['oil']}",
+                   data_table(supplier_table(oil_available, oil_used, oil_demand), "TWh/year", extra=("Mtoe", mtoe)),
+                   "Other suppliers are held at their 2025 level; Norway and the UK follow their official production "
+                   "forecasts. The order is a reading aid: the model does not choose between suppliers. In the pie "
+                   "charts, oil is taken from the bottom of the chart up to the demand."),
             figure("Seasonal use of gas storage", fig_level,
                    f"Gas in storage above the lowest point of the year. The seasonal volume goes from "
                    f"{num(swing[REF] * bcm)} bcm in {REF} to {num(swing[last] * bcm)} bcm in {last}, while the available "
@@ -795,7 +828,7 @@ Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
     # inside the page, so that the page can be sent as one file
     download = (f'<a class=download download="{ODS_NAME}" href="data:application/vnd.oasis.opendocument.spreadsheet;base64,'
                 f'{base64.b64encode(ods).decode()}">Download all tables (LibreOffice, .ods)</a>')
-    page = PAGE.format(download=download, plotly=PLOTLY_CDN, css=CSS, nav=nav, link=link, scenario=html.escape(scenario),
+    page = PAGE.format(script=SAVE_JS, download=download, plotly=PLOTLY_CDN, css=CSS, nav=nav, link=link, scenario=html.escape(scenario),
                        main=main_html, method=method, run=html.escape(run), span=f"{REF}–{last}")
     target = results / "can_report" / "index.html"
     target.parent.mkdir(exist_ok=True)
@@ -873,6 +906,9 @@ figure{margin:2.4rem 0}figcaption{font-weight:650;font-size:1.08rem;margin-botto
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
 th,td{padding:.42rem .6rem;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 tbody th,thead th:first-child{text-align:left;font-weight:500;white-space:normal}td.u{color:var(--muted)}
+.save{color:var(--muted);font-size:.85rem;margin:.2rem 0 .5rem}
+.save button{font:inherit;color:var(--accent);background:none;border:1px solid var(--line);border-radius:4px;padding:.1rem .6rem;margin-left:.4rem;cursor:pointer}
+.save button:hover,.save button:focus-visible{border-color:var(--accent)}.save button:disabled{opacity:.5;cursor:wait}
 details{margin:.5rem 0}summary{cursor:pointer;color:var(--accent);font-size:.92rem}
 .soon{background:var(--soft);padding:1.1rem 1.3rem;margin:1.5rem 0}
 #method li{margin:.5rem 0;max-width:52em}
@@ -884,7 +920,65 @@ color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.
 .p2h-info:hover .p2h-info-pop,.p2h-info:focus .p2h-info-pop{display:block}
 @media(max-width:720px){figure{overflow-x:auto}
 figure .plotly-graph-div{min-width:640px}}
-@media print{nav,.download{display:none}figure{break-inside:avoid}}
+@media print{nav,.download,.save{display:none}figure{break-inside:avoid}}
+"""
+
+#: download of a chart as it is shown (chosen year, hidden series), with its title: PNG at
+#: 3x, PDF at 4x the screen size (lossless image in a one-page PDF, no library needed)
+SAVE_JS = r"""
+(function(){
+function shown(gd,title){
+  var w=Math.max(gd._fullLayout.width,1000),top=44,l=JSON.parse(JSON.stringify(gd.layout));
+  l.updatemenus=[];l.autosize=false;l.width=w;l.height=gd._fullLayout.height+top;
+  l.margin=Object.assign({},l.margin,{t:((gd._fullLayout.margin||{}).t||0)+top});
+  l.paper_bgcolor="#fff";l.plot_bgcolor="#fff";
+  l.title={text:"<b>"+title.replace(/&/g,"&amp;").replace(/</g,"&lt;")+"</b>",x:0,xref:"container",xanchor:"left",
+    y:1,yref:"container",yanchor:"top",pad:{t:14,l:14},font:{size:18,color:"#1d2b2a"}};
+  return {data:gd.data,layout:l,width:w,height:l.height};
+}
+function image(gd,title,scale){
+  var f=shown(gd,title);
+  return Plotly.toImage({data:f.data,layout:f.layout,config:{}},{format:"png",width:f.width,height:f.height,scale:scale})
+    .then(function(url){return {url:url,width:f.width,height:f.height};});
+}
+function save(blob,name){
+  var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href);},10000);
+}
+async function pdf(im){
+  var img=new Image();img.src=im.url;await img.decode();
+  var c=document.createElement("canvas");c.width=img.naturalWidth;c.height=img.naturalHeight;
+  var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0);
+  var d=x.getImageData(0,0,c.width,c.height).data,rgb=new Uint8Array(c.width*c.height*3);
+  for(var i=0,j=0;i<d.length;i+=4){rgb[j++]=d[i];rgb[j++]=d[i+1];rgb[j++]=d[i+2];}
+  var z=new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  var w=(im.width*.75).toFixed(2),h=(im.height*.75).toFixed(2),draw="q "+w+" 0 0 "+h+" 0 0 cm /I Do Q";
+  var parts=[],at=[],n=0,enc=new TextEncoder();
+  function put(b){if(typeof b==="string")b=enc.encode(b);parts.push(b);n+=b.length;}
+  function obj(k,head,stream){at[k]=n;put(k+" 0 obj\n"+head);if(stream){put("\nstream\n");put(stream);put("\nendstream");}put("\nendobj\n");}
+  put("%PDF-1.4\n");
+  obj(1,"<</Type/Catalog/Pages 2 0 R>>");
+  obj(2,"<</Type/Pages/Kids[3 0 R]/Count 1>>");
+  obj(3,"<</Type/Page/Parent 2 0 R/MediaBox[0 0 "+w+" "+h+"]/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>");
+  obj(4,"<</Length "+draw.length+">>",draw);
+  obj(5,"<</Type/XObject/Subtype/Image/Width "+c.width+"/Height "+c.height+
+    "/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode/Length "+z.length+">>",z);
+  var start=n,ref="xref\n0 6\n0000000000 65535 f \n";
+  for(var k=1;k<6;k++)ref+=String(at[k]).padStart(10,"0")+" 00000 n \n";
+  put(ref+"trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n"+start+"\n%%EOF\n");
+  return new Blob(parts,{type:"application/pdf"});
+}
+document.querySelectorAll(".save button").forEach(function(b){b.addEventListener("click",async function(){
+  var box=b.parentNode,gd=box.parentNode.querySelector(".plotly-graph-div"),as=b.dataset.as;
+  var m=gd.layout.updatemenus&&gd.layout.updatemenus[0],pick=m&&m.active>0?"_"+m.buttons[m.active].label:"";
+  b.disabled=true;
+  try{
+    var im=await image(gd,box.dataset.title,as==="pdf"?4:3);
+    save(as==="pdf"?await pdf(im):await (await fetch(im.url)).blob(),box.dataset.name+pick+"."+as);
+  }catch(e){alert("The chart could not be saved: "+e.message);}
+  b.disabled=false;
+});});
+})();
 """
 
 PAGE = """<!DOCTYPE html>
@@ -895,6 +989,7 @@ PAGE = """<!DOCTYPE html>
 <nav><div>{nav}{link}</div></nav>
 <main>{main}<section id="method"><p class=eyebrow>Method</p><h2>How to read these figures</h2>{method}</section></main>
 <footer>PatEx and PyPSA-Eur, University of Liège and Climact. Run {run}.</footer>
+<script>{script}</script>
 </body></html>
 """
 

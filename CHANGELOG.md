@@ -13,6 +13,12 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   dropped: nuclear is not financed more cheaply than wind or solar without state support
   (Fraunhofer ISE 2024; CEPA for DESNZ 2025; European Commission SWD(2025) 160: 7.5 % real).
 
+- 2026-12-16 **CAN page: supplier pies, chart downloads** (user): gas and oil supplier charts
+  switch to the pie of one year (supply under the demand line, filled from the bottom of the
+  stack); "Used" rows of the gas table per supplier; data table for oil (now in the .ods,
+  18 tables). PNG (3x) and PDF (4x, lossless image) buttons on every chart, saved as shown
+  with the title; script in the page, no extra library (`SAVE_JS`).
+
 - 2026-12-16 **Electrification rate on the EU's final energy scope** (user): shipping and the
   ammonia used as raw material left out of the denominator, international aviation kept
   (Eurostat `FEC_EED` = FC_E + INTAVI - ambient heat, checked on `nrg_bal_c` 2024; fork
