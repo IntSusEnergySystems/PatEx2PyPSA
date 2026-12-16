@@ -3,7 +3,8 @@
 Reads the solved networks of one run and the 2025 statistics, and writes
 ``results/<run>/can_report_data.json`` for ``build_can_report.py``: gas demand by
 sector, gas supply by origin (EU and all modelled countries), use of the storages, EV
-smart charging, flexible hydrogen and ammonia production, nuclear.
+smart charging, flexible hydrogen and ammonia production, nuclear, "clean energy" share
+(renewables + nuclear; needs ``results/<run>/pypsa2html.yaml``).
 
     PYTHONPATH=../pypsa2html/src python ../PATEX2PYPSA/PATEX_PyPSA/scripts/can_report_data.py . <run>
 
@@ -203,6 +204,61 @@ def nuclear(n, eu, w):
             "heat_twh": float(series(n, "Link", "p0", links.index).mul(w, axis=0).sum().sum()) / 1e6}
 
 
+def clean_shares(root, run):
+    """Renewable share (SHARES method) and the same with nuclear counted, EU [%]."""
+    from pypsa2html.config import load_config
+    from pypsa2html.context import build_context
+    from pypsa2html.res_share import renewable_share
+
+    config = load_config(root / "results" / run / "pypsa2html.yaml", {"root": str(root.resolve())})
+    ctx = build_context(config)
+    out = {}
+    for name, nuclear_counts in (("renewable", False), ("clean", True)):
+        table = renewable_share(ctx, "EU", nuclear=nuclear_counts)
+        for year, row in table.iterrows():
+            out.setdefault(str(int(year)), {})[name] = {
+                "final": float(row["overall"]), "electricity": float(row["electricity"])}
+    return out
+
+
+def nuclear_points(data, geos):
+    """2025 nuclear electricity as a share [%] of the SHARES denominators (gross final
+    consumption of electricity and of energy), to add to Eurostat's renewable shares.
+
+    Annual balances of 2024 (the latest: gross nuclear generation, gross consumption),
+    electricity carried to 2025 with the monthly statistics (net nuclear generation,
+    electricity supplied); the energy total stays at 2024. International aviation is
+    below the 6.18 % cap (checked)."""
+    file = next((data / "eurostat_balances" / "archive").glob("*/estat_nrg_bal_c.tsv.gz"))
+    b = pd.read_csv(file, sep="\t", dtype=str)
+    keys = b.iloc[:, 0].str.split(",", expand=True)
+    b = pd.DataFrame({"bal": keys[1], "siec": keys[2], "unit": keys[3], "geo": keys[4],
+                      "value": pd.to_numeric(b[next(c for c in b if c.strip() == "2024")]
+                                             .str.strip().str.split(" ").str[0], errors="coerce")})
+    b = b[(b.unit == "GWH") & b.geo.isin(geos)].groupby(["bal", "siec"]).value.sum() / 1e3
+    monthly = data / "statistics_2025" / "eurostat_monthly"
+
+    def total(file, year, **where):
+        d = stats.read_eurostat(monthly / file, [f"{year}-{m:02d}" for m in range(1, 13)])
+        for k, v in where.items():
+            d = d[d[k] == v]
+        return d[(d.unit == "GWH") & d.geo.isin(geos)].value.sum() / 1e3
+
+    growth = lambda file, **w: total(file, 2025, **w) / total(file, 2024, **w)  # noqa: E731
+
+    nuclear_gross = b["GEP", "N900H"] * growth("nrg_cb_pem.tsv", siec="N9000")
+    pumped = total("nrg_cb_pem.tsv", 2024, siec="RA130")  # storage: not generation
+    electricity = b["GEP", "TOTAL"] - pumped + b["IMP", "E7000"] - b["EXP", "E7000"]
+    own = sum(b.get(("NRG_EHG_E", s), 0.0) + b["DL", s] for s in ("E7000", "H8000"))
+    energy = b["FC_E", "TOTAL"] + b["INTAVI", "TOTAL"] + own
+    if b["INTAVI", "TOTAL"] + b["FC_TRA_DAVI_E", "TOTAL"] > 0.0618 * energy:
+        raise ValueError("aviation above the cap of the directive: apply it")
+    return {"final": 100 * nuclear_gross / energy,
+            "electricity": 100 * nuclear_gross / (electricity * growth("nrg_cb_em.tsv", nrg_bal="AIM")),
+            "terms_twh": {"nuclear_gross": nuclear_gross, "electricity_2024": electricity,
+                          "energy_2024": energy, "own_use_and_losses": own, "pumped": pumped}}
+
+
 def statistics(root, run, eu):
     """The 2025 column: gas by sector and origin, storage use, nuclear."""
     table = pd.read_csv(root / "results" / run / "statistics_2025.csv")
@@ -268,6 +324,7 @@ def statistics(root, run, eu):
         "primary": primary["domestic"] + primary["imports"] - primary["exports"],
         "pace_mw": trend.groupby("row").value.sum().to_dict(),
         "pace_years": list(stats.TREND_YEARS),
+        "nuclear_points": nuclear_points(root / "data", geos),
     }
 
 
@@ -309,6 +366,8 @@ def main():
                 (1, "domestic"), (1, "imports"), (-1, "exports"))),
         }
         print(horizon, "gas", round(float(gas.sum()), 1))
+    for horizon, shares in clean_shares(a.pypsa_eur, a.run).items():
+        out["horizons"][horizon]["shares"] = shares
     out["countries"] = sorted(eu)
     out["modelled"] = sorted(countries)
     out["statistics"] = statistics(a.pypsa_eur, a.run, eu)

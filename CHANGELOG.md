@@ -7,6 +7,13 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-16 **CAN Europe report page: clean energy share, gas wording** (user): nuclear
+  stacked on the renewable share (final energy and electricity). Same SHARES calculation with
+  nuclear electricity eligible (`renewable_share(..., nuclear=True)` in pypsa2html);
+  2025 from Eurostat balances and monthly electricity. The two gas supply charts now say what
+  each shows: the least-cost purchases of the run, and the supply available. They differ in
+  2040 because Norwegian and world gas cost almost the same in the model.
+
 - 2026-12-15 **CAN Europe report page, revision** (user's comments): no key figures section
   (imports by fuel moved to "Fossil fuel dependence"); gas origin for the EU only; smart
   charging redrawn (flexible share of the fleet = Elia assumption, average day, effect on

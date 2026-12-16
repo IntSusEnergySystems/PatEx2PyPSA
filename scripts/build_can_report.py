@@ -308,12 +308,29 @@ def build(root, run, scenario, full_report):
     pv = fleet.loc[[i for i in fleet.index if i.startswith("solar")]].sum() / 1e3
     wind = fleet.loc[["onshore wind", "offshore wind"]].sum() / 1e3
 
-    fig_res = panels([("Final energy", "%", pd.DataFrame({"Share": res_final}).T[years],
-                       {"Share": "#2a9d8f"}),
-                      ("Electricity", "%", pd.DataFrame({"Share": res_elec}).T[years],
-                       {"Share": "#2a9d8f"})])
-    fig_res.update_traces(texttemplate="%{y:.0f} %", textposition="outside", cliponaxis=False)
-    fig_res.update_yaxes(range=[0, 112])
+    # clean energy = renewables + nuclear: same method, nuclear counted (can_report_data.py)
+    shares = {}
+    for key, ren in (("final", res_final), ("electricity", res_elec)):
+        for h in horizons:
+            if abs(model[h]["shares"]["renewable"][key] - ren[h]) > 0.1:
+                raise ValueError("renewable share differs from the report's: rerun can_report_data.py")
+        added = over(lambda m: m["shares"]["clean"][key] - m["shares"]["renewable"][key],  # noqa: B023
+                     stat["nuclear_points"][key])
+        shares[key] = pd.DataFrame({"Renewable": ren[years], "Nuclear (added for clean energy)": added}).T
+    share_colours = {"Renewable": "#2a9d8f", "Nuclear (added for clean energy)": "#ff8c00"}
+    fig_res = panels([("Final energy", "%", shares["final"], share_colours),
+                      ("Electricity", "%", shares["electricity"], share_colours)], height=400)
+    fig_res.update_traces(texttemplate="%{y:.0f} %", textposition="inside", insidetextanchor="middle",
+                          textangle=0, textfont={"color": "white"}, selector={"name": "Renewable"})
+    for c, s in enumerate(shares.values(), 1):
+        fig_res.add_scatter(x=[str(y) for y in years], y=s.sum(), mode="text", textposition="top center",
+                            text=[f"<b>{v:.0f} %</b>" for v in s.sum()], showlegend=False,
+                            hovertemplate="%{x}: %{y:,.1f} %<extra>Clean energy (total)</extra>", row=1, col=c)
+    fig_res.update_layout(barmode="stack")
+    fig_res.update_yaxes(range=[0, 115])
+    clean_table = pd.DataFrame({f"{n}: {k}": v for n, s in (("Final energy", shares["final"]),
+                                                          ("Electricity", shares["electricity"]))
+                                for k, v in (("renewable", s.iloc[0]), ("clean (renewable + nuclear)", s.sum()))}).T
     shade(fig_res, 2)
     fig_mix = src.figures("key_figures", "key_figures_elec_mix")[0]
     fig_mix.update_layout(hovermode="x unified")
@@ -496,17 +513,37 @@ def build(root, run, scenario, full_report):
                        f"{num(r['pace'])} GW a year in {pace_years}")
     above = (f"{num(gap)} Mtoe above" if gap > 0 else f"{num(-gap)} Mtoe below")
     world = origin.loc["world"]
+    # gas Europe could supply (areas of the supplier chart) against what the run buys
+    areas = {t.name: dict(zip(map(int, t.x), t.y)) for t in src.figures("supply", "supply_phaseout")[0].data}
+    europe = sum(areas[g][last] for g in ("Domestic production", "Norway", "United Kingdom"))
+    enough = europe >= fossil_gas[last]
+    could = (f"Production in the EU, Norway and the UK ({num(europe * bcm)} bcm available) could match this demand: "
+             "these imports are a price choice of the model, not a shortage of European gas." if enough and world[last] > 1 else "")
+    price_tie = (f" Gas is bought where it is cheapest, and the model prices Norwegian and world gas almost the same: "
+                 f"in {last} some countries buy {num(world[last] * bcm)} bcm of world gas at their own "
+                 "border while Norwegian gas is left unused. The next chart shows what Europe could supply instead."
+                 if could else "")
+    could_note = (f" In {last}, Europe's own gas ({num(europe * bcm)} bcm) exceeds the demand "
+                  f"({num(fossil_gas[last] * bcm)} bcm). This chart shows what is available, not what the model buys: "
+                  f"in the chart above, {num(world[last] * bcm)} bcm still come from the rest of the world."
+                  if could else "")
     sections = [
         ("renewables", "Renewables and electrification",
          f"Renewables grow from {num(res_elec[REF])} % to {num(res_elec[last])} % of electricity, and electricity "
          f"from {num(all_sectors[REF])} % to {num(all_sectors[last])} % of energy use",
          f"Solar reaches {num(pv[str(last)])} GW and wind {num(wind[str(last)])} GW in {last}. "
          f"Solar: {speed(r_need)}. Wind: {speed(p_need)}.", [
-            figure("Share of renewable energy", fig_res,
-                   "Eurostat SHARES method: share of gross final energy consumption, and of electricity "
-                   "consumption. The electricity share can pass 100 % when the EU exports."
-                   if res_elec[last] > 100 else "Eurostat SHARES method.",
-                   data_table(pd.DataFrame({"Final energy": res_final, "Electricity": res_elec}).T, "%", 1)),
+            figure("Share of renewable energy, and of clean energy with nuclear", fig_res,
+                   "Green: renewable energy as the EU counts it (Eurostat SHARES method), without nuclear. Orange: what "
+                   "nuclear adds. The figure on top is the clean energy share, renewables plus nuclear."
+                   + (" The electricity share can pass 100 % when the EU exports."
+                      if shares["electricity"].sum().max() > 100 else ""),
+                   data_table(clean_table, "%", 1),
+                   "Clean energy is not an official EU indicator: it is the same calculation with nuclear electricity "
+                   "counted like renewable electricity, also in the hydrogen and fuels made from it. Fossil plants with "
+                   f"CO2 capture are not counted. {REF}: renewable shares from Eurostat (provisional); nuclear = gross "
+                   "generation / gross final consumption, from Eurostat's 2024 balances and 2025 monthly electricity "
+                   "data (total energy consumption: 2024)."),
             figure("Installed solar and wind capacity against today's pace", fig_cap,
                    f"Dashed: average deployment needed from {REF} to {last}. Dotted: pace of {pace_years} "
                    "continued (net additions, Ember).", data_table(fleet / 1e3, "GW")),
@@ -523,8 +560,8 @@ def build(root, run, scenario, full_report):
                    data_table(sectors, "TWh/year", extra=("Mtoe", mtoe)))]),
         ("gas", "Fossil fuel dependence",
          f"Net fossil fuel imports fall by {num(-change(fossil))} %, and fossil gas demand from {num(fossil_gas[REF] * bcm)} to {num(fossil_gas[last] * bcm)} bcm",
-         f"In {last}, {num(100 * world[last] / fossil_gas[last])} % of the EU's fossil gas still comes from outside "
-         f"Europe ({num(world[last] * bcm)} bcm, against {num(world[REF] * bcm)} bcm in {REF}).", [
+         f"In {last}, the model still buys {num(100 * world[last] / fossil_gas[last])} % of the EU's fossil gas outside "
+         f"Europe ({num(world[last] * bcm)} bcm, against {num(world[REF] * bcm)} bcm in {REF}). {could}", [
             figure("Net imports of the EU by fuel", fig_imports,
                    f"Net imports = imports minus exports, Norway and the UK included. In {last} the run also "
                    f"imports {num(net.loc['Green hydrogen and derived fuels', last])} TWh of green hydrogen, "
@@ -538,12 +575,14 @@ def build(root, run, scenario, full_report):
                    "sector, industrial cogeneration, hydrogen production in refineries, losses). The model has no "
                    "separate item for it, nor for gas in agriculture."),
             figure("Where the EU's fossil gas comes from", fig_origin,
-                   "Net of exports. Norwegian, British and Swiss flows are European but imported by the EU.",
+                   "The model's least-cost supply, net of exports. Norwegian, British and Swiss flows are European but "
+                   f"imported by the EU.{price_tie}",
                    data_table(origin_named[origin_named.abs().sum(axis=1) > 1e-6], "TWh/year", extra=("bcm", bcm))),
             figure("Gas: today's suppliers against future demand", phaseout_chart(src, "gas", "bcm", bcm),
                    f"Each supplier is held at its {REF} level, except Norway and the UK (official production forecasts) "
                    "and domestic production (the run). Where the black line falls below an area, that supply is no "
-                   f"longer needed. {ru['gas']} The order is a reading aid: the model does not choose between world suppliers.",
+                   f"longer needed. {ru['gas']} The order is a reading aid: the model does not choose between world suppliers."
+                   f"{could_note}",
                    info="Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
                    "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
                    "origin of its LNG: it is in other countries."),
