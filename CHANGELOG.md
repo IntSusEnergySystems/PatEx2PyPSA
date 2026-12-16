@@ -31,6 +31,7 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   from the other classes of the bus (`spread_excess`), as dropping it created up to 106 GW of
   rooftop potential in another weather year. The reference runs still drop it (unchanged).
   Then (user, fork `2aa9ee8d`): 2040-only solves cancelled, all horizons optimised per weather year.
+  Fork `b5d30fe9`: `heating_stock.stock_file`, same existing heaters in every weather year.
 
 - 2026-12-15 **New nuclear plants as an option** (user; fork `d31151c1`):
   `nuclear_fleet.new_build`, default off, with interest during construction. Not run yet.
