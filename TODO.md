@@ -95,8 +95,8 @@ add, or move items to "Done" with the commit.
   `patex.brownfield_run` starts from the -imp-cc 2035 network.
 
 - [ ] **Weather-year runs** (user, 2026-12-15): `…-imp-cc-wy{2023,2010,1996,2009,2020}`, 2040 only,
-  3h (fork `84dcb3dd`, `docs/energy.md` "Other weather years"); Lemaitre4 jobs 8283493-502. Check
-  the composed networks, release the solves, validate, compare costs, capacities, prices and
+  3h (fork `84dcb3dd`, `docs/energy.md` "Other weather years"); Lemaitre4 jobs 8283493-502. 2023
+  solved; composed networks checked and the four others released on 12-16. Validate, compare costs, capacities, prices and
   the break-even cost of new nuclear with wy2023.
 
 - [ ] **Bound the pool tie-break variables** (fork `solve_network` pool_terms): x, y have

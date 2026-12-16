@@ -27,6 +27,9 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   (PyPSA-Eur's degree-day regression, 1 = 2023, the year PatEx's buildings demand is
   calibrated on, not climate-corrected), `patex.brownfield_run` + inherited assets on the new
   year's profiles, `nuclear_fleet.availability_year`, `patex.fallback_residual_load`.
+  2026-12-16, fork `f525367a`: existing wind / PV above its resource class's potential is taken
+  from the other classes of the bus (`spread_excess`), as dropping it created up to 106 GW of
+  rooftop potential in another weather year. The reference runs still drop it (unchanged).
 
 - 2026-12-15 **New nuclear plants as an option** (user; fork `d31151c1`):
   `nuclear_fleet.new_build`, default off, with interest during construction. Not run yet.
