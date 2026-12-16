@@ -7,6 +7,15 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-16 **Origin of fossil gas in merit order in every report** (user): EU production,
+  then the Norway / UK surplus, then the rest of the world (pypsa2html
+  `SupplyBalance.gas_origin`; supply tables, self-sufficiency, supplier chart, EU Sankey, CAN
+  page). EU gas caps restarted from Eurostat 2025 (fork
+  `data/fossil_production_projections.csv`, `docs/energy.md`). 2025 statistic corrected: Poland
+  (confidential in the monthly data) was missing from EU gas production (301 -> 338 TWh).
+  CAN page: electricity supply as stacked chart or pie of one year. Replaces the gas
+  wording of the entry below.
+
 - 2026-12-16 **CAN Europe report page: clean energy share, gas wording** (user): nuclear
   stacked on the renewable share (final energy and electricity). Same SHARES calculation with
   nuclear electricity eligible (`renewable_share(..., nuclear=True)` in pypsa2html);

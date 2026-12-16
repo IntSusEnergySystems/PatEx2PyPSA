@@ -15,6 +15,11 @@ add, or move items to "Done" with the commit.
   published. Clean energy share added 2026-12-16. To add: new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
   flexibility (Elia reference vs High Flex, V2G). National nuclear plans: official sources
   still to read.
+- [ ] **T50 Gas origin in merit order: other runs** (user, 2026-12-16): done for -imp-cc 3h.
+  Per other run: `build_statistics_2025.py --phaseout-only` and `--supply-only` (locally),
+  copy `statistics_2025.csv` to Lemaitre4, `jobs/report_gas_origin.sh` (`RUN=`), publish.
+  Deploy the fork (new EU gas caps) before the next prepared run; not into the weather-year
+  runs, already composed with the old caps.
 - [ ] **T48 Rebuild the key-figures pages** (user, 2026-12-15: together with the other
   report changes to come, not before): recent PV / wind pace over 2023-2025. Per run:
   `build_statistics_2025.py ... --trend-only` on its `statistics_2025.csv` (locally), copy

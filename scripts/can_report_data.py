@@ -23,6 +23,7 @@ import pypsa
 
 sys.path.insert(0, str(Path(__file__).parent))
 import build_statistics_2025 as stats  # noqa: E402
+from pypsa2html.charts.supply_limits import GAS_AVAILABLE, eu_gas_available  # noqa: E402
 from pypsa2html.extract.supply_limits import SupplyBalance  # noqa: E402
 from pypsa2html_config import EU27  # noqa: E402
 
@@ -335,13 +336,17 @@ def main():
     a = p.parse_args()
     results = a.pypsa_eur / "results" / a.run
     out = {"run": a.run, "horizons": {}}
+    table = pd.read_csv(results / "statistics_2025.csv")
+    available = table[(table.node == "EU") & (table.table == GAS_AVAILABLE)].set_index("row").value
+    if available.empty:
+        raise ValueError("no EU gas production rows: build_statistics_2025.py --phaseout-only")
     files = {int(f.stem.split("_")[1]): f for f in (results / "networks").glob("solved_????.nc")}
     for horizon, file in sorted(files.items()):
         n = pypsa.Network(file)
         w = n.snapshot_weightings.generators
         countries = set(n.buses.country[n.buses.carrier == "AC"]) - {""}
         eu = countries & EU27
-        balance = SupplyBalance(n)
+        balance = SupplyBalance(n, eu_gas=eu_gas_available(available, horizon))
         table = balance.self_sufficiency()
         world = balance.import_vectors().loc["EU", "imports from outside the model"]
         fuel = lambda region, name, m: float(table.at[region, f"{name} {m}"])  # noqa: E731,B023

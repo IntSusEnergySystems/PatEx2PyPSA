@@ -222,6 +222,38 @@ def phaseout_chart(source, fuel, unit, factor):
     return fig
 
 
+def mix_or_pie(fig, mix):
+    """Buttons on the stacked chart: all years (as it is), or the pie of one year."""
+    colours = {t.name: t.fillcolor for t in fig.data if t.fillcolor}
+    stack, years = len(fig.data), list(mix.columns)
+    if missing := set(mix.index) - set(colours):
+        raise ValueError(f"electricity mix: no colour for {missing}")
+    for y in years:
+        s = mix[y].clip(lower=0.0)
+        s = s[s > 0.0005 * s.sum()]
+        share = 100 * s / s.sum()
+        fig.add_pie(labels=list(s.index), values=s.round(1), sort=False, direction="clockwise", hole=.45,
+                    marker={"colors": [colours[g] for g in s.index], "line": {"color": "white", "width": 1.5}},
+                    text=[f"{g} {v:.0f} %" if v >= 1.5 else "" for g, v in share.items()], textinfo="text",
+                    textposition="outside", visible=False, showlegend=False,
+                    title={"text": f"<b>{y}</b><br>{num(s.sum())} TWh", "font": {"size": 16}},
+                    domain={"x": [.15, .85], "y": [.06, .94]},
+                    hovertemplate="%{label}: %{value:,.0f} TWh (%{percent})<extra></extra>")
+    shapes = [s.to_plotly_json() for s in fig.layout.shapes]
+    notes = [a.to_plotly_json() for a in fig.layout.annotations]
+    buttons = [{"label": "All years", "method": "update", "args": [
+        {"visible": [True] * stack + [False] * len(years)},
+        {"xaxis.visible": True, "yaxis.visible": True, "shapes": shapes, "annotations": notes}]}]
+    for i, y in enumerate(years):
+        buttons.append({"label": str(y), "method": "update", "args": [
+            {"visible": [False] * stack + [j == i for j in range(len(years))]},
+            {"xaxis.visible": False, "yaxis.visible": False, "shapes": [], "annotations": []}]})
+    fig.update_layout(height=540, margin={"t": 70}, updatemenus=[{
+        "type": "buttons", "direction": "right", "buttons": buttons, "active": 0, "showactive": True,
+        "x": 0, "xanchor": "left", "y": 1.14, "yanchor": "top", "pad": {"t": 0, "r": 6},
+        "bgcolor": "white", "bordercolor": "#b9c6c2"}])
+
+
 def build(root, run, scenario, full_report):
     results = root / "results" / run
     data = json.loads((results / "can_report_data.json").read_text())
@@ -336,6 +368,7 @@ def build(root, run, scenario, full_report):
     fig_mix.update_layout(hovermode="x unified")
     finish(fig_mix, "TWh/year", 480)
     fig_mix.update_layout(legend={"traceorder": "reversed"})
+    mix_or_pie(fig_mix, mix[years])
     keep = {"Buildings (residential and tertiary)": ("Buildings", "#2b7bba"),
             "Industry (energy uses)": ("Industry", "#7b4fa3"),
             "Transport (road and rail)": ("Transport (road and rail)", "#2a9d6f"),
@@ -513,20 +546,11 @@ def build(root, run, scenario, full_report):
                        f"{num(r['pace'])} GW a year in {pace_years}")
     above = (f"{num(gap)} Mtoe above" if gap > 0 else f"{num(-gap)} Mtoe below")
     world = origin.loc["world"]
-    # gas Europe could supply (areas of the supplier chart) against what the run buys
-    areas = {t.name: dict(zip(map(int, t.x), t.y)) for t in src.figures("supply", "supply_phaseout")[0].data}
-    europe = sum(areas[g][last] for g in ("Domestic production", "Norway", "United Kingdom"))
-    enough = europe >= fossil_gas[last]
-    could = (f"Production in the EU, Norway and the UK ({num(europe * bcm)} bcm available) could match this demand: "
-             "these imports are a price choice of the model, not a shortage of European gas." if enough and world[last] > 1 else "")
-    price_tie = (f" Gas is bought where it is cheapest, and the model prices Norwegian and world gas almost the same: "
-                 f"in {last} some countries buy {num(world[last] * bcm)} bcm of world gas at their own "
-                 "border while Norwegian gas is left unused. The next chart shows what Europe could supply instead."
-                 if could else "")
-    could_note = (f" In {last}, Europe's own gas ({num(europe * bcm)} bcm) exceeds the demand "
-                  f"({num(fossil_gas[last] * bcm)} bcm). This chart shows what is available, not what the model buys: "
-                  f"in the chart above, {num(world[last] * bcm)} bcm still come from the rest of the world."
-                  if could else "")
+    share_world = 100 * world / fossil_gas
+    covered = [h for h in horizons if world[h] < 0.5 * TWH_PER_BCM]
+    gas_lead = (f"Gas from outside Europe goes from {num(world[REF] * bcm)} bcm in {REF} to "
+                + (f"zero in {covered[0]}: production in the EU, Norway and the UK is then enough."
+                   if covered else f"{num(world[last] * bcm)} bcm in {last}, {num(share_world[last])} % of fossil gas demand."))
     sections = [
         ("renewables", "Renewables and electrification",
          f"Renewables grow from {num(res_elec[REF])} % to {num(res_elec[last])} % of electricity, and electricity "
@@ -547,7 +571,8 @@ def build(root, run, scenario, full_report):
             figure("Installed solar and wind capacity against today's pace", fig_cap,
                    f"Dashed: average deployment needed from {REF} to {last}. Dotted: pace of {pace_years} "
                    "continued (net additions, Ember).", data_table(fleet / 1e3, "GW")),
-            figure("Electricity supply", fig_mix, "", data_table(mix[years], "TWh/year")),
+            figure("Electricity supply", fig_mix,
+                   "Use the buttons to see all years together, or the shares in one year.", data_table(mix[years], "TWh/year")),
             figure("Electricity in final energy use, by sector", fig_el,
                    "Direct use of electricity, EV charging included. Ambient heat of heat pumps and non-energy "
                    "uses are left out of the total.", data_table(el, "%", 1))]),
@@ -560,8 +585,7 @@ def build(root, run, scenario, full_report):
                    data_table(sectors, "TWh/year", extra=("Mtoe", mtoe)))]),
         ("gas", "Fossil fuel dependence",
          f"Net fossil fuel imports fall by {num(-change(fossil))} %, and fossil gas demand from {num(fossil_gas[REF] * bcm)} to {num(fossil_gas[last] * bcm)} bcm",
-         f"In {last}, the model still buys {num(100 * world[last] / fossil_gas[last])} % of the EU's fossil gas outside "
-         f"Europe ({num(world[last] * bcm)} bcm, against {num(world[REF] * bcm)} bcm in {REF}). {could}", [
+         gas_lead, [
             figure("Net imports of the EU by fuel", fig_imports,
                    f"Net imports = imports minus exports, Norway and the UK included. In {last} the run also "
                    f"imports {num(net.loc['Green hydrogen and derived fuels', last])} TWh of green hydrogen, "
@@ -575,14 +599,17 @@ def build(root, run, scenario, full_report):
                    "sector, industrial cogeneration, hydrogen production in refineries, losses). The model has no "
                    "separate item for it, nor for gas in agriculture."),
             figure("Where the EU's fossil gas comes from", fig_origin,
-                   "The model's least-cost supply, net of exports. Norwegian, British and Swiss flows are European but "
-                   f"imported by the EU.{price_tie}",
-                   data_table(origin_named[origin_named.abs().sum(axis=1) > 1e-6], "TWh/year", extra=("bcm", bcm))),
+                   "Demand is met first by gas produced in the EU, then by Norway and the UK, then by the rest of the "
+                   "world. Net of exports; Norwegian and British gas is European but imported by the EU.",
+                   data_table(origin_named[origin_named.abs().sum(axis=1) > 1e-6], "TWh/year", extra=("bcm", bcm)),
+                   "The order is a rule applied to the model's gas demand, not a result: the model sees almost the same "
+                   "price for every origin. EU production is limited to national forecasts (TYNDP 2024 where there is "
+                   "none), restarted from 2025 statistics; it includes Romania's Neptun Deep field from 2027. Norway and "
+                   "the UK: official forecasts, minus their own use and Switzerland's. Pipeline limits are not checked."),
             figure("Gas: today's suppliers against future demand", phaseout_chart(src, "gas", "bcm", bcm),
-                   f"Each supplier is held at its {REF} level, except Norway and the UK (official production forecasts) "
-                   "and domestic production (the run). Where the black line falls below an area, that supply is no "
-                   f"longer needed. {ru['gas']} The order is a reading aid: the model does not choose between world suppliers."
-                   f"{could_note}",
+                   f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
+                   "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
+                   f"longer needed. {ru['gas']} The order is a reading aid: the model does not choose between world suppliers.",
                    info="Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
                    "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
                    "origin of its LNG: it is in other countries."),
@@ -709,7 +736,7 @@ def stacked_suppliers(src, horizons):
                     continue
                 level -= areas[g][h]
                 if level < demand[h]:
-                    if g not in gone and h == horizons[0]:
+                    if g not in gone and h == horizons[0] and demand[h] - level < 0.95 * areas[g][h]:
                         factor, unit = ((1 / TWH_PER_BCM, "bcm") if fuel == "gas"
                                         else (1 / TWH_PER_MTOE, "Mtoe"))
                         partly = (f" In {h}, {(demand[h] - level) * factor:.0f} of the "
