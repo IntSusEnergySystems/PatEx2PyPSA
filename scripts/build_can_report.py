@@ -330,7 +330,7 @@ def mix_or_pie(fig, mix, unit="TWh", factor=1.0):
         raise ValueError(f"pie: no colour for {missing}")
     for y in years:
         s = mix[y].clip(lower=0.0)
-        s = s[s > 0.0005 * s.sum()]
+        s = s[s > 0.0005 * s.sum()].sort_values(ascending=False)  # largest first, clockwise from noon
         share = 100 * s / s.sum()
         fig.add_pie(labels=list(s.index), values=(s * factor).round(2), customdata=s.round(0), sort=False, direction="clockwise", hole=.45,
                     marker={"colors": [colours[g] for g in s.index], "line": {"color": "white", "width": 1.5}},
