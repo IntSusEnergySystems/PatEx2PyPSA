@@ -722,18 +722,25 @@ def build(root, run, scenario, full_report):
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
                    f"longer needed. {ru['gas']} The buttons show, for one year, the share of each "
-                   "supplier in the gas used.",
+                   "supplier in the gas used.<br>Origin of the gas: Eurostat asks for the country that produced it, but pipeline gas is "
+                   "sometimes reported under the last country it crossed. The clear cases are corrected here (Tunisia: North "
+                   "Africa; Turkey and Serbia: Russia or Caspian). Gas that only passed through the United Kingdom cannot be told "
+                   "apart, so part of the UK's share may come from elsewhere.",
                    data_table(suppliers, "TWh/year", extra=("bcm", bcm)),
                    "Demand is met first by EU production, then by Norway and the UK, then by the rest of the world. This order "
                    "is a rule applied to the model's gas demand, not a result: the model sees almost the same price for "
                    "every origin, and the order between world suppliers is only a reading aid. EU production is limited to "
                    "national forecasts (TYNDP 2024 where there is none), restarted from 2025 statistics; it includes "
                    "Romania's Neptun Deep field from 2027. Pipeline limits are not checked. "
-                   "The split between world suppliers in the pie charts follows the order of the chart. Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
+                   f"United Kingdom: {REF} is actual net trade with the EU; later years are its production minus its own use, so "
+                   "the two are not the same measure. The split between world suppliers in the pie charts follows the order of the chart. Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
                    "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
                    "origin of its LNG: it is in other countries."),
             figure("Oil: today's suppliers against future demand", fig_oil,
-                   f"Crude oil and products, read in the same way, pie charts included. {ru['oil']}",
+                   f"Crude oil and products, read in the same way, pie charts included. {ru['oil']}<br>"
+                   "Origin of the oil: crude oil is recorded under the country that produced it, even when it passes through "
+                   "others. Refined products are recorded under the country that refined or shipped them, so the crude they were "
+                   "made from may come from elsewhere.",
                    data_table(supplier_table(oil_available, oil_used, oil_demand), "TWh/year", extra=("Mtoe", mtoe)),
                    "Other suppliers are held at their 2025 level; Norway and the UK follow their official production "
                    "forecasts. The order is a reading aid: the model does not choose between suppliers. In the pie "

@@ -16,7 +16,7 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 - 2026-12-16 **CAN page: supplier pies, chart downloads** (user): gas and oil supplier charts
   switch to the pie of one year, as electricity; shares largest first from noon (supply under the demand line, filled from the bottom of the
   stack); "Used" rows of the gas table per supplier; data table for oil (now in the .ods,
-  18 tables). PNG (3x) and PDF (4x, lossless image) buttons on every chart, saved as shown
+  18 tables); notes on how the origin of gas and oil is recorded (production, transit). PNG (3x) and PDF (4x, lossless image) buttons on every chart, saved as shown
   with the title; script in the page, no extra library (`SAVE_JS`).
 
 - 2026-12-16 **Electrification rate on the EU's final energy scope** (user): shipping and the
