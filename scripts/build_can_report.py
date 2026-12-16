@@ -647,7 +647,10 @@ def build(root, run, scenario, full_report):
             figure("Share of renewable energy, and of clean energy with nuclear", fig_res,
                    "Green: renewable energy as the EU counts it (Eurostat SHARES method), without nuclear. Orange: what "
                    "nuclear adds. The figure on top is the clean energy share, renewables plus nuclear."
-                   + (" The electricity share can pass 100 % when the EU exports."
+                   " Electricity: shares of the electricity consumed in the EU, not counting electricity used to make "
+                   "hydrogen. As in the EU method, that electricity is deducted from renewables only, so nuclear's share "
+                   "is higher here than in the Electricity supply chart."
+                   + (" The total can pass 100 % when the EU exports electricity."
                       if shares["electricity"].sum().max() > 100 else ""),
                    data_table(clean_table, "%", 1),
                    "Clean energy is not an official EU indicator: it is the same calculation with nuclear electricity "

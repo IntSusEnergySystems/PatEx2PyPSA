@@ -19,6 +19,8 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   of the page in one LibreOffice spreadsheet (`can_report_tables.ods`, also embedded in the
   page). Supply, energy consumption, Sankey (EU, all) and key-figures pages (every node) of the six 3h
   runs rebuilt (`jobs/report_gas_origin.sh`), the four online reports updated.
+  Note under the clean energy chart: electricity shares are of consumption without hydrogen
+  production, deducted from renewables only; they differ from shares of generation.
 
 - 2026-12-16 **Origin of fossil gas in merit order in every report** (user): EU production,
   then the Norway / UK surplus, then the rest of the world (pypsa2html
