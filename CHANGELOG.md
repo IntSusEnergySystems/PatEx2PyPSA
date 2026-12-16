@@ -7,6 +7,13 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-16 **CAN page: gas table, spreadsheet; merit order in the other reports** (user):
+  chart "Where the EU's fossil gas comes from" removed (redundant with the supplier chart,
+  which now has a data table: supply available, demand, gas used by origin). Every data table
+  of the page in one LibreOffice spreadsheet (`can_report_tables.ods`, also embedded in the
+  page). Supply, energy consumption, Sankey (EU, all) and key-figures pages (every node) of the six 3h
+  runs rebuilt (`jobs/report_gas_origin.sh`), the four online reports updated.
+
 - 2026-12-16 **Origin of fossil gas in merit order in every report** (user): EU production,
   then the Norway / UK surplus, then the rest of the world (pypsa2html
   `SupplyBalance.gas_origin`; supply tables, self-sufficiency, supplier chart, EU Sankey, CAN

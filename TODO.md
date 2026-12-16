@@ -12,18 +12,13 @@ add, or move items to "Done" with the commit.
 
 - [ ] **T49 CAN Europe report page** (user, 2026-12-15; `scripts/can_report_data.py`, then
   `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h, not
-  published. Clean energy share added 2026-12-16. To add: new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
+  published. Clean energy share, gas supplier table and .ods download added 2026-12-16. To add: a data table
+  for the oil supplier chart (not in the .ods); new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
   flexibility (Elia reference vs High Flex, V2G). National nuclear plans: official sources
   still to read.
-- [ ] **T50 Gas origin in merit order: other runs** (user, 2026-12-16): done for -imp-cc 3h.
-  Per other run: `build_statistics_2025.py --phaseout-only` and `--supply-only` (locally),
-  copy `statistics_2025.csv` to Lemaitre4, `jobs/report_gas_origin.sh` (`RUN=`), publish.
-  Deploy the fork (new EU gas caps) before the next prepared run; not into the weather-year
-  runs, already composed with the old caps.
-- [ ] **T48 Rebuild the key-figures pages** (user, 2026-12-15: together with the other
-  report changes to come, not before): recent PV / wind pace over 2023-2025. Per run:
-  `build_statistics_2025.py ... --trend-only` on its `statistics_2025.csv` (locally), copy
-  it and the pypsa2html code to Lemaitre4, `jobs/report_page.sh` (`PAGE=key_figures`), publish.
+- [ ] **T50 Gas origin in merit order** (user, 2026-12-16): reports of all six 3h runs rebuilt,
+  the four online ones updated (2026-12-16). Left: deploy the fork (new EU gas caps) before the
+  next prepared run; not into the weather-year runs, already composed with the old caps.
 - [ ] **T47 Domestic gas netback** (user, 2026-12-14; fork `1a64f059`,
   `import_limits.domestic_gas_netback: 1.0` in `config.patex.yaml`, fork `docs/energy.md`
   "Domestic gas netback"; ACER tariffs in fork `data/gas_import_tariffs/`, untracked, not
@@ -391,6 +386,8 @@ Each as an option with its data retrieved online (rule + source + date in the fo
 
 One line per item; details in [CHANGELOG.md](CHANGELOG.md) and the commits.
 
+- [x] **T48 Key-figures pages rebuilt** with the PV / wind pace over 2023-2025 (2026-12-16,
+  together with T50), every node of the six 3h runs.
 - 2026-12-03 Workspace clean-up (user): superseded runs, resources and logs deleted (~24 GB);
   onshore wind workflow documented up to v13 (README "Reproduce v13", data READMEs).
 - 2026-12-02 Existing batteries (`existing_batteries`): 2025 fleet (95.9 GWh / 49.7 GW,

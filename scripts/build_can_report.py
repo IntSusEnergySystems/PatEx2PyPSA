@@ -15,8 +15,10 @@ Writes ``results/<run>/can_report/index.html``. Needs the run's built report
 import argparse
 import base64
 import html
+import io
 import json
 import re
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +38,9 @@ EED_2030 = 763.0
 #: Commission, Nuclear Illustrative Programme 2025: EU capacity [GWe]
 PINC = {2025: 98.0, 2050: 109.0}
 
+#: name of the spreadsheet with every table of the page
+ODS_NAME = "can_report_tables.ods"
+
 INK, MUTED, GRID = "#1d2b2a", "#5d6b69", "#e3e3e3"
 GAS_SECTORS = {
     "Industry: energy": "#7b4fa3", "Industry: feedstock": "#c9a0dc",
@@ -43,9 +48,8 @@ GAS_SECTORS = {
     "Hydrogen production": "#bf13a0", "Transport and shipping": "#2a9d6f",
     "Agriculture": "#b8a100", "Energy sector and other transformation": "#a0a0a0",
 }
-ORIGINS = {"domestic": ("Domestic production", "#4d9221"),
-           "neighbours": ("Norway, United Kingdom and Switzerland (net)", "#5e3c99"),
-           "world": ("Rest of the world", "#e08214")}
+#: origins of the EU's fossil gas in ``can_report_data.json``
+ORIGINS = ("domestic", "neighbours", "world")
 NUCLEAR = {"FR": ("France", "#ff8c00"), "ES": ("Spain", "#2b7bba"), "SE": ("Sweden", "#7b4fa3"),
            "CZ": ("Czechia", "#2a9d6f"), "FI": ("Finland", "#bf13a0"),
            "SK": ("Slovakia", "#8c510a"), "": ("Other countries", "#a0a0a0")}
@@ -178,6 +182,11 @@ def panels(items, *, height=320, names=None):
     return finish(fig, None, height, legend=len(seen) > 1)
 
 
+class DataTable(str):
+    """HTML of a data table that keeps its numbers for the spreadsheet (``blocks``:
+    ``[(unit, table)]``)."""
+
+
 def data_table(table, unit, decimals=0, extra=None):
     """The numbers of a chart, folded under it; ``extra`` = (unit, factor)."""
     blocks = [(unit, 1.0)] + ([extra] if extra else [])
@@ -188,8 +197,75 @@ def data_table(table, unit, decimals=0, extra=None):
             cells = "".join("<td>–</td>" if pd.isna(v) else f"<td>{num(v * f, decimals)}</td>"
                             for v in row)
             body += f"<tr><th>{html.escape(str(name))}</th><td class='u'>{u}</td>{cells}</tr>"
-    return (f"<details><summary>Data table</summary><div class='scroll'><table><thead><tr><th></th>"
+    out = DataTable(f"<details><summary>Data table</summary><div class='scroll'><table><thead><tr><th></th>"
             f"<th>Unit</th>{head}</tr></thead><tbody>{body}</tbody></table></div></details>")
+    out.blocks = [(u, table * f) for u, f in blocks]
+    return out
+
+
+#: tables of the page, in page order: (title of the chart, blocks of :class:`DataTable`)
+SHEETS: list[tuple[str, list]] = []
+
+ODS_XMLNS = " ".join(f'xmlns:{k}="urn:oasis:names:tc:opendocument:xmlns:{v}:1.0"' for k, v in (
+    ("office", "office"), ("table", "table"), ("text", "text"), ("style", "style"),
+    ("fo", "xsl-fo-compatible")))
+ODS_STYLES = (
+    '<office:automatic-styles>'
+    '<style:style style:name="wide" style:family="table-column"><style:table-column-properties '
+    'style:column-width="11cm"/></style:style>'
+    '<style:style style:name="col" style:family="table-column"><style:table-column-properties '
+    'style:column-width="2.8cm"/></style:style>'
+    '<style:style style:name="bold" style:family="table-cell"><style:text-properties '
+    'fo:font-weight="bold"/></style:style></office:automatic-styles>')
+
+
+def spreadsheet(sheets, about):
+    """OpenDocument spreadsheet (LibreOffice) of the page's tables as bytes: a contents
+    sheet, then one sheet per table, full precision. Written by hand: the format is a zip
+    of XML, and no library for it is in the environment."""
+    def cell(v, style=""):
+        s = f' table:style-name="{style}"' if style else ""
+        if isinstance(v, (int, float, np.number)) and not isinstance(v, bool):
+            if not np.isfinite(v):
+                return "<table:table-cell/>"
+            v = repr(round(float(v), 6)).removesuffix(".0")
+            return (f'<table:table-cell{s} office:value-type="float" office:value="{v}"><text:p>{v}</text:p>'
+                    "</table:table-cell>")
+        return (f'<table:table-cell{s} office:value-type="string"><text:p>{html.escape(str(v))}</text:p>'
+                "</table:table-cell>")
+
+    def row(values, style=""):
+        return f"<table:table-row>{''.join(cell(v, style) for v in values)}</table:table-row>"
+
+    def sheet(name, rows, columns):
+        return (f'<table:table table:name="{html.escape(name)}"><table:table-column table:style-name="wide"/>'
+                f'<table:table-column table:style-name="col" table:number-columns-repeated="{columns}"/>'
+                f"{''.join(rows)}</table:table>")
+
+    names = [f"{k:02d} " + re.sub(r"[^\w ,()-]", "", title)[:27].strip() for k, (title, _b) in enumerate(sheets, 1)]
+    body = [sheet("Contents", [row([about[0]], "bold"), *(row([a]) for a in about[1:]), row([""]),
+                               row(["Table", "Sheet"], "bold"),
+                               *(row([title, k]) for k, (title, _b) in enumerate(sheets, 1))], 1)]
+    for name, (title, blocks) in zip(names, sheets):
+        columns = [int(c) if str(c).isdigit() else str(c) for c in blocks[0][1].columns]
+        rows = [row([title], "bold"), row([""]), row(["", "Unit", *columns], "bold")]
+        for unit, table in blocks:
+            rows += [row([str(i).strip(), unit, *v]) for i, v in zip(table.index, table.astype(float).to_numpy())]
+        body.append(sheet(name, rows, len(columns) + 1))
+    head = '<?xml version="1.0" encoding="UTF-8"?>'
+    mime = "application/vnd.oasis.opendocument.spreadsheet"
+    content = (f'{head}<office:document-content {ODS_XMLNS} office:version="1.2">{ODS_STYLES}<office:body>'
+               f"<office:spreadsheet>{''.join(body)}</office:spreadsheet></office:body></office:document-content>")
+    manifest = (f'{head}<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" '
+                f'manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}"/>'
+                '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+                "</manifest:manifest>")
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mimetype", mime, zipfile.ZIP_STORED)  # first and uncompressed
+        z.writestr("content.xml", content)
+        z.writestr("META-INF/manifest.xml", manifest)
+    return out.getvalue()
 
 
 def num(v, decimals=0):
@@ -198,6 +274,8 @@ def num(v, decimals=0):
 
 
 def figure(title, fig, note="", table="", info=""):
+    if isinstance(table, DataTable):
+        SHEETS.append((title, table.blocks))
     body = figure_to_html(fig).replace('"displaylogo": false', '"displayModeBar": false')
     return (f"<figure><figcaption>{html.escape(title)}{info_icon(info) if info else ''}</figcaption>"
             f"{body}{f'<p class=note>{note}</p>' if note else ''}{table}</figure>")
@@ -391,8 +469,17 @@ def build(root, run, scenario, full_report):
                         mode="markers", marker={"symbol": "diamond", "size": 12, "color": INK,
                                                 "line": {"color": "white", "width": 2}},
                         hovertemplate="of which fossil: %{y:,.1f} bcm<extra></extra>")
-    origin_named = origin.rename(index={o: v[0] for o, v in ORIGINS.items()})
-    fig_origin = stacked(origin_named, dict(ORIGINS.values()), "bcm", factor=bcm, twh=True)
+
+    fig_suppliers = phaseout_chart(src, "gas", "bcm", bcm)
+    suppliers = pd.DataFrame({t.name: dict(zip(map(int, t.x), t.customdata)) for t in fig_suppliers.data}).T[years]
+    suppliers = pd.concat([
+        suppliers.loc[[g for g in phaseout.GROUPS if g in suppliers.index]].rename(index=lambda g: f"Available: {g}"),
+        suppliers.loc[[n for n in suppliers.index if n not in phaseout.GROUPS]],
+        origin.rename(index={"domestic": "Used: EU production", "neighbours": "Used: Norway and the UK (net)",
+                             "world": "Used: rest of the world"})])
+    gap_gas = (suppliers.loc["EU demand of fossil gas"] - fossil_gas[years]).abs().max()
+    if gap_gas > 1.0:
+        raise ValueError(f"gas demand of the report and of can_report_data.json differ by {gap_gas:.1f} TWh")
 
     fig_level = go.Figure()
     greys = {REF: "#8a8a8a", **dict(zip(horizons, ["#f2b48c", "#e05b09", "#7f3305"]))}
@@ -598,19 +685,18 @@ def build(root, run, scenario, full_report):
                    "from the 2024 energy balances, the latest; the grey part is the rest of the 2025 demand (energy "
                    "sector, industrial cogeneration, hydrogen production in refineries, losses). The model has no "
                    "separate item for it, nor for gas in agriculture."),
-            figure("Where the EU's fossil gas comes from", fig_origin,
-                   "Demand is met first by gas produced in the EU, then by Norway and the UK, then by the rest of the "
-                   "world. Net of exports; Norwegian and British gas is European but imported by the EU.",
-                   data_table(origin_named[origin_named.abs().sum(axis=1) > 1e-6], "TWh/year", extra=("bcm", bcm)),
-                   "The order is a rule applied to the model's gas demand, not a result: the model sees almost the same "
-                   "price for every origin. EU production is limited to national forecasts (TYNDP 2024 where there is "
-                   "none), restarted from 2025 statistics; it includes Romania's Neptun Deep field from 2027. Norway and "
-                   "the UK: official forecasts, minus their own use and Switzerland's. Pipeline limits are not checked."),
-            figure("Gas: today's suppliers against future demand", phaseout_chart(src, "gas", "bcm", bcm),
+            figure("Gas: today's suppliers against future demand", fig_suppliers,
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
-                   f"longer needed. {ru['gas']} The order is a reading aid: the model does not choose between world suppliers.",
-                   info="Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
+                   f"longer needed. {ru['gas']} The table also gives the gas really used, by origin.",
+                   data_table(suppliers, "TWh/year", extra=("bcm", bcm)),
+                   "Demand is met first by EU production, then by Norway and the UK, then by the rest of the world. This order "
+                   "is a rule applied to the model's gas demand, not a result: the model sees almost the same price for "
+                   "every origin, and the order between world suppliers is only a reading aid. EU production is limited to "
+                   "national forecasts (TYNDP 2024 where there is none), restarted from 2025 statistics; it includes "
+                   "Romania's Neptun Deep field from 2027. Pipeline limits are not checked. In the table, the EU's net sales to "
+                   f"Switzerland in {REF} are deducted from the gas used from Norway and the UK, and from the supply of other countries. "
+                   "Net imports per group: imports minus exports. Gas reported from Turkey is booked to its origin "
                    "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
                    "origin of its LNG: it is in other countries."),
             figure("Oil: today's suppliers against future demand", phaseout_chart(src, "oil", "Mtoe", mtoe),
@@ -699,10 +785,17 @@ Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
         main_html += (f'<section id="{i}"><p class=eyebrow>{title}</p><h2>{finding}</h2>'
                       f"{f'<p class=lead>{lead}</p>' if lead else ''}{''.join(parts)}</section>")
     link = f'<a class=full href="{html.escape(full_report)}">Full results</a>' if full_report else ""
-    page = PAGE.format(plotly=PLOTLY_CDN, css=CSS, nav=nav, link=link, scenario=html.escape(scenario),
+    ods = spreadsheet(SHEETS, [
+        "The EU energy system to 2040: key results", f"CAN Europe PAC 2.0 scenario. {scenario}.",
+        f"{REF}: official statistics; {', '.join(map(str, horizons))}: model results.", f"Run {run}"])
+    # inside the page, so that the page can be sent as one file
+    download = (f'<a class=download download="{ODS_NAME}" href="data:application/vnd.oasis.opendocument.spreadsheet;base64,'
+                f'{base64.b64encode(ods).decode()}">Download all tables (LibreOffice, .ods)</a>')
+    page = PAGE.format(download=download, plotly=PLOTLY_CDN, css=CSS, nav=nav, link=link, scenario=html.escape(scenario),
                        main=main_html, method=method, run=html.escape(run), span=f"{REF}–{last}")
     target = results / "can_report" / "index.html"
     target.parent.mkdir(exist_ok=True)
+    (target.parent / ODS_NAME).write_bytes(ods)
     target.write_text(page, encoding="utf-8")
     print("EED 2030 gap", round(gap, 1), "| wrote", target, f"{len(page) / 1e6:.1f} MB")
 
@@ -760,6 +853,8 @@ header{background:#0d3b33;color:#fff;padding:3rem 0 2.6rem}header>div{padding:0 
 header>div,main,footer{max-width:1080px;margin:0 auto}
 header h1{font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.15;margin:0 0 .6rem;text-wrap:balance}
 header p{margin:0;color:#cfe3dc}
+header .download{display:inline-block;margin-top:1.2rem;padding:.5rem .95rem;border:1px solid #cfe3dc;border-radius:4px;color:#fff;text-decoration:none}
+header .download:hover{background:#fff;color:#0d3b33}
 nav{position:sticky;top:0;z-index:40;background:#fff;border-bottom:1px solid var(--line)}
 nav>div{max-width:1080px;margin:0 auto;display:flex;gap:1.3rem;overflow-x:auto;padding:.75rem 1.5rem;font-size:.92rem}
 nav a{color:var(--ink);text-decoration:none;white-space:nowrap}nav a:hover{color:var(--accent);text-decoration:underline}
@@ -785,14 +880,14 @@ color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.
 .p2h-info:hover .p2h-info-pop,.p2h-info:focus .p2h-info-pop{display:block}
 @media(max-width:720px){figure{overflow-x:auto}
 figure .plotly-graph-div{min-width:640px}}
-@media print{nav{display:none}figure{break-inside:avoid}}
+@media print{nav,.download{display:none}figure{break-inside:avoid}}
 """
 
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The EU energy system to 2040: key results</title>{plotly}<style>{css}</style></head><body>
 <header><div><h1>The EU energy system to 2040: key results</h1>
-<p>CAN Europe PAC 2.0 scenario, {span}. {scenario}.</p></div></header>
+<p>CAN Europe PAC 2.0 scenario, {span}. {scenario}.</p>{download}</div></header>
 <nav><div>{nav}{link}</div></nav>
 <main>{main}<section id="method"><p class=eyebrow>Method</p><h2>How to read these figures</h2>{method}</section></main>
 <footer>PatEx and PyPSA-Eur, University of Liège and Climact. Run {run}.</footer>
