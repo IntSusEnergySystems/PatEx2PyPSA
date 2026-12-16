@@ -13,6 +13,13 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   dropped: nuclear is not financed more cheaply than wind or solar without state support
   (Fraunhofer ISE 2024; CEPA for DESNZ 2025; European Commission SWD(2025) 160: 7.5 % real).
 
+- 2026-12-16 **Electrification rate on the EU's final energy scope** (user): shipping and the
+  ammonia used as raw material left out of the denominator, international aviation kept
+  (Eurostat `FEC_EED` = FC_E + INTAVI - ambient heat, checked on `nrg_bal_c` 2024; fork
+  `docs/reporting.md`). pypsa2html `ELECTRIFICATION_SECTORS`, CAN page, note above the chart
+  (`TEXTS` in `pypsa2html_config.py`). Key-figures pages of the four online runs rebuilt; the
+  local -sur-imp and -sur-imp-al reports keep the old scope.
+
 - 2026-12-16 **CAN page: gas table, spreadsheet; merit order in the other reports** (user):
   chart "Where the EU's fossil gas comes from" removed (redundant with the supplier chart,
   which now has a data table: supply available, demand, gas used by origin). Every data table

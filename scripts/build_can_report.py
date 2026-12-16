@@ -351,7 +351,7 @@ def build(root, run, scenario, full_report):
     res = src.table("key_figures", "key_figures_res_share")
     res_final, res_elec = res.loc["Gross final energy consumption"], res.loc["Electricity (RES-E)"]
     electrified = src.table("key_figures", "key_figures_electrification")
-    all_sectors = electrified.loc["All sectors (energy uses)"]
+    all_sectors = electrified.loc["All sectors, incl. international aviation"]
     by_sector = src.table("fec", "fec_by_sector", "All energies").drop(index="Total")
     by_carrier = src.table("fec", "fec_by_carrier", "All sectors")
     ambient = by_carrier.loc["Ambient heat"]
@@ -450,7 +450,7 @@ def build(root, run, scenario, full_report):
     keep = {"Buildings (residential and tertiary)": ("Buildings", "#2b7bba"),
             "Industry (energy uses)": ("Industry", "#7b4fa3"),
             "Transport (road and rail)": ("Transport (road and rail)", "#2a9d6f"),
-            "All sectors (energy uses)": ("All sectors, incl. aviation and shipping", "#1d2b2a")}
+            "All sectors, incl. international aviation": ("All sectors, incl. international aviation", "#1d2b2a")}
     el = electrified.loc[list(keep), years].rename(index={k: v[0] for k, v in keep.items()})
     fig_el = lines(el, dict(keep.values()), "%")
 
@@ -664,8 +664,9 @@ def build(root, run, scenario, full_report):
             figure("Electricity supply", fig_mix,
                    "Use the buttons to see all years together, or the shares in one year.", data_table(mix[years], "TWh/year")),
             figure("Electricity in final energy use, by sector", fig_el,
-                   "Direct use of electricity, EV charging included. Ambient heat of heat pumps and non-energy "
-                   "uses are left out of the total.", data_table(el, "%", 1))]),
+                   "Direct use of electricity, EV charging included, over final energy as the EU counts it: without the "
+                   "ambient heat of heat pumps, raw materials and shipping. Hydrogen and district heating do not count as "
+                   f"electricity. {REF}: Eurostat energy balances of 2024, the latest.", data_table(el, "%", 1))]),
         ("efficiency", "Energy efficiency",
          f"Final energy demand falls by {num(-change(final))} % by {last}",
          f"In 2030 demand is {num(final[2030] * mtoe)} Mtoe, {above} the EU target of 763 Mtoe." if gap == gap else "", [

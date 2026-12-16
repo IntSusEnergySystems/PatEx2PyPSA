@@ -77,6 +77,15 @@ def country_groups(network_file):
     return {c: m for c, m in members.items()}
 
 
+#: notes above the charts, per section id
+TEXTS = {
+    "key_figures_electrification": {"default": (
+        "<p>Electricity used directly, EV charging included, over final energy as the EU counts it: "
+        "international aviation included; ambient heat of heat pumps, raw materials and shipping "
+        "left out. Hydrogen and district heating do not count as electricity.</p>")},
+}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[1])
     p.add_argument("pypsa_eur", type=Path)
@@ -175,6 +184,7 @@ def main():
             }
         },
         "plots": PLOTS,
+        "texts": TEXTS,
         "kpis": [{"id": k, "enabled": False} for k in KPIS_OFF],
     }
     a.out.write_text(yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
