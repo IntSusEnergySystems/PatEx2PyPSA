@@ -7,6 +7,12 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-16 **New nuclear cost sensitivity launched** (user): overlays
+  `…-imp-cc-nuc-{2040only,6500,5000,4000}` (8 000 EUR/kW = `-nuc`), 7 % for every technology,
+  2040 only from the -imp-cc 2035 network. A lower rate for nuclear alone was examined and
+  dropped: nuclear is not financed more cheaply than wind or solar without state support
+  (Fraunhofer ISE 2024; CEPA for DESNZ 2025; European Commission SWD(2025) 160: 7.5 % real).
+
 - 2026-12-16 **CAN page: gas table, spreadsheet; merit order in the other reports** (user):
   chart "Where the EU's fossil gas comes from" removed (redundant with the supplier chart,
   which now has a data table: supply available, demand, gas used by origin). Every data table

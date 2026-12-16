@@ -87,12 +87,13 @@ add, or move items to "Done" with the commit.
   only the changed report pages (supply, key figures) and compare with -hpt-tb; the
   supply page now has the per-fuel-group self-sufficiency lines (pypsa2html `f7457e8`).
 
-- [ ] **New nuclear plants optimised** (user, 2026-12-15: to do after the weather-year runs):
-  option `nuclear_fleet.new_build` (fork `d31151c1`, `docs/energy.md` "New nuclear plants"),
-  overlays `…-imp-cc-nuc{,-m30,-m15,-p15,-p30}` (8 000 EUR/kW overnight, European Commission
-  SWD(2025) 160) ready, not launched. First choose the set of runs: the ±15 / ±30 % range, or
-  lower costs and a separate discount rate for new nuclear (to add to `new_build`). 2040 only:
-  `patex.brownfield_run` starts from the -imp-cc 2035 network.
+- [ ] **New nuclear cost sensitivity** (user, 2026-12-16): option `nuclear_fleet.new_build`
+  (fork `docs/energy.md` "New nuclear plants"), overnight cost 8 000 / 6 500 / 5 000 / 4 000
+  EUR/kW at 7 % (no separate rate for nuclear), runs `…-imp-cc-nuc{,-6500,-5000,-4000}`, 2040
+  only from the -imp-cc 2035 network (`patex.brownfield_run`). Launched on Lemaitre4
+  2026-12-16: prep / solve 8286024 / 025, 026 / 027, 028 / 029, 030 / 031. When done: log line
+  `Nuclear new build 2040`, optimal, ledger, copy back, new nuclear GW per node, what it
+  replaces, system cost against -imp-cc 2040, FINDINGS. The ±15 / ±30 % overlays are superseded.
 
 - [ ] **Weather-year runs** (user, 2026-12-15 / 16): `…-imp-cc-wy{2023,2010,1996,2009,2020}`,
   2030, 2035 and 2040 all optimised with the same weather, 3h (fork `2aa9ee8d`, `docs/energy.md`
