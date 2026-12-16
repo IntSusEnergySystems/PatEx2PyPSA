@@ -125,6 +125,21 @@ def shade(fig, n=1):
     return fig
 
 
+def largest_first(fig, whole=False):
+    """Stacked bars from the largest share (bottom) to the smallest (top) of the first bar
+    (``whole``: of all the bars of the first panel); ties by the next bars. A series has the
+    same place in every panel and every year."""
+    bars = [t for t in fig.data if t.type == "bar"]
+    key = {}
+    for t in bars:  # first panel where the series appears
+        y = np.nan_to_num(np.array(t.y, dtype=float))
+        key.setdefault(t.name, (float(y.sum()),) if whole else tuple(y))
+    bars = sorted(bars, key=lambda t: key[t.name], reverse=True)
+    bars.sort(key=lambda t: int((t.xaxis or "x")[1:] or 1))  # legend: panel by panel
+    fig.data = [*bars, *(t for t in fig.data if t.type != "bar")]
+    return fig
+
+
 def stacked(table, colours, unit, *, factor=1.0, twh=False, totals=True, height=420,
             band=True):
     """Stacked bars of a series x year table; ``factor`` converts it to ``unit``."""
@@ -145,7 +160,7 @@ def stacked(table, colours, unit, *, factor=1.0, twh=False, totals=True, height=
         fig.update_yaxes(range=[min(0, float((table.clip(upper=0).sum() * factor).min()) * 1.1),
                                 float(total.max()) * 1.12])
     fig.update_layout(barmode="relative", hovermode="x unified")
-    finish(fig, unit, height)
+    finish(largest_first(fig), unit, height)
     return shade(fig) if band else fig
 
 
@@ -435,7 +450,7 @@ def build(root, run, scenario, full_report):
     pace_years = "–".join(map(str, stat["pace_years"]))
     fig_cap = _capacity_panels(fleet, power_panels, unit="GW", lines=trends, ref_year=REF,
                                pace_years=pace_years)
-    finish(fig_cap, None, 480)
+    finish(largest_first(fig_cap), None, 480)
     shade(fig_cap, 2)
     rate = {p: {k: r / 1e3 for k, _v, r in ls} for p, ls in trends.items()}
     pv = fleet.loc[[i for i in fleet.index if i.startswith("solar")]].sum() / 1e3
@@ -459,7 +474,7 @@ def build(root, run, scenario, full_report):
         fig_res.add_scatter(x=[str(y) for y in years], y=s.sum(), mode="text", textposition="top center",
                             text=[f"<b>{v:.0f} %</b>" for v in s.sum()], showlegend=False,
                             hovertemplate="%{x}: %{y:,.1f} %<extra>Clean energy (total)</extra>", row=1, col=c)
-    fig_res.update_layout(barmode="stack")
+    largest_first(fig_res).update_layout(barmode="stack")
     fig_res.update_yaxes(range=[0, 115])
     clean_table = pd.DataFrame({f"{n}: {k}": v for n, s in (("Final energy", shares["final"]),
                                                           ("Electricity", shares["electricity"]))
@@ -594,7 +609,7 @@ def build(root, run, scenario, full_report):
                             hovertemplate=f"{free}: %{{y:,.0f}} GW<extra></extra>", row=1, col=c)
     day_table = pd.DataFrame({f"{h}, {n.lower()}": dict(zip(x, model[h]["ev"]["day"][k])) for h in horizons
                               for n, k in ((smart, "smart"), (other, "other"), (free, "unsteered"))}).T
-    fig_day.update_layout(barmode="stack", hovermode="x unified", bargap=.08)
+    largest_first(fig_day, whole=True).update_layout(barmode="stack", hovermode="x unified", bargap=.08)
     finish(fig_day, "GW", 380)
     ev_table = pd.DataFrame({
         "Charging in the 5 % most expensive hours (GW)": ev("scarce_gw"),
@@ -635,7 +650,7 @@ def build(root, run, scenario, full_report):
                         name="European Commission outlook (2025 and 2050)",
                         line={"color": "#c0392b", "width": 2, "dash": "dot"}, marker={"size": 9},
                         hovertemplate="Commission outlook: %{y:,.0f} GW<extra></extra>")
-    fig_nuc.update_layout(barmode="stack")
+    largest_first(fig_nuc).update_layout(barmode="stack")
     fig_nuc.update_xaxes(tickvals=[*years, 2050], ticktext=[
         *(f"{y}<br><b>{total_n[y]:.0f} GW</b>" for y in years), "2050"])
     fig_nuc.update_yaxes(range=[0, 125])
