@@ -7,6 +7,18 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-17 **CAN page: production and consumption profiles** (user; adapted from Climact's
+  Streamlit page `pypsa_profiles.md`): section "Hour by hour", two stacked charts (carrier,
+  production or consumption, year; every time step, or daily / weekly / monthly sums), EU only,
+  groups and colours of the pypsa2html dispatch view, CSV of the shown data, PNG / PDF.
+  `scripts/can_report_profiles.py` (solved networks -> `can_report/profiles/<year>_<carrier>.js`,
+  one file per year and carrier loaded on demand, 5.5 MB for three horizons, and
+  `can_report_profiles.json`). Balance of a carrier: flows at EU buses; lines, pipelines and the
+  distribution grid inside the EU = network losses; the rest = net imports / exports with NO,
+  GB, CH (for the shared oil and methanol buses: refining and imports in the EU, the other
+  countries' use as export). Checked: EU electricity net exchange = pypsa2html's (−12.8 TWh,
+  -imp-cc 2040); wind + solar share of the headline = the page's electricity mix (85 %).
+
 - 2026-12-16 **New nuclear cost sensitivity launched** (user): overlays
   `…-imp-cc-nuc-{2040only,6500,5000,4000}` (8 000 EUR/kW = `-nuc`), 7 % for every technology,
   2040 only from the -imp-cc 2035 network. A lower rate for nuclear alone was examined and

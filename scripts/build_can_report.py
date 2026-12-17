@@ -838,6 +838,9 @@ Ember (electricity and capacities 2025).</li>
 <a href="https://energy.ec.europa.eu/topics/nuclear-energy/nuclear-investment-needs_en">European Commission, Nuclear investment needs</a>.
 Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
 </ul>"""
+    profiles = profiles_section(results, last)
+    if profiles:
+        sections.append(profiles)
     nav = "".join(f'<a href="#{i}">{t}</a>' for i, t, *_ in sections) + '<a href="#method">Method</a>'
     main_html = ""
     for k, (i, title, finding, lead, parts) in enumerate(sections):
@@ -857,6 +860,177 @@ Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
     (target.parent / ODS_NAME).write_bytes(ods)
     target.write_text(page, encoding="utf-8")
     print("EED 2030 gap", round(gap, 1), "| wrote", target, f"{len(page) / 1e6:.1f} MB")
+
+
+#: groups of the electricity view that store or move energy rather than generate it
+NOT_GENERATION = ("battery", "storage", "discharger", "V2G", "Net imports", "Other (small items)")
+
+
+def profiles_section(results, last):
+    """The profiles window (adapted from Climact's Streamlit page): two stacked charts of
+    one carrier each, production or consumption, every time step of a year. Data from
+    ``can_report_profiles.py``: one script file per year and carrier, loaded when chosen."""
+    path = results / "can_report_profiles.json"
+    if not path.exists():
+        print("no", path.name, "- profiles window left out")
+        return None
+    meta = json.loads(path.read_text())
+    if meta["run"] != results.name:
+        raise SystemExit(f"{path.name} belongs to another run")
+    summary = meta["summary"][str(last)]["Electricity"]
+    by_group = summary["production_by_group_twh"]
+    generation = {k: v for k, v in by_group.items() if not any(w in k for w in NOT_GENERATION)}
+    vre = sum(generation.get(k, 0.0) for k in ("solar", "onshore wind", "offshore wind"))
+    share = 100 * vre / sum(generation.values())
+    step = meta["step_hours"]
+    step_text = f"{step:g} hours" if step != 1 else "hour"
+    finding = (f"Wind and solar make {num(share)} % of the EU's electricity in {last}: "
+               f"supply and demand meet every {step_text} of the year")
+    lead = (f"Choose a carrier, a year and a side (what produces it, what consumes it) for each chart. "
+            f"In {last}, everything that draws electricity at the same time (consumers, storage charging, electrolysers, "
+            f"exports) reaches at most {num(summary['peak_consumption'])} GW.")
+    controls = "".join(
+        f'<label>{label}<select data-k="{k}"></select></label>' for k, label in (
+            ("year", "Year"), ("v1", "Top chart: carrier"), ("s1", "shows"),
+            ("v2", "Bottom chart: carrier"), ("s2", "shows"), ("freq", "Time step")))
+    note = (f"EU only (the EU countries of the model), every {step_text} of weather year {meta['start'][:4]}. "
+            "Production: every flow into the carrier's buses (power plants, conversion, storage discharge); "
+            "consumption: every flow out of them (final demand, conversion into other carriers, storage charging). "
+            "Groups and colours of the full report; series that never reach 0.1 GW (0.1 kt/h of CO2) are in "
+            "\"Other (small items)\". Network losses: losses of the lines, pipelines and distribution grids inside "
+            "the EU. Net imports / exports: exchange with Norway, Great Britain and Switzerland; for oil and "
+            "methanol, which the model trades on one market for all countries, refining and imports are counted "
+            "in the EU and the use of the other three countries is the export. CO2 emitted: CO2 released (+) or "
+            "taken from the air by biogenic carbon (−); CO2 captured: what is captured, then stored or used. "
+            "Daily, weekly and monthly views add up the energy of each period (GWh a day, TWh a week or a month; "
+            "kt and Mt of CO2).")
+    info = ("Adapted from Climact's production and consumption profiles page. Zoom: drag on the chart; "
+            "double-click to zoom out. Click a legend item to hide it, double-click to keep it alone.")
+    data = json.dumps({k: meta[k] for k in ("views", "horizons", "start", "step_hours", "steps")} | {"last": last})
+    title = "Production and consumption profiles"
+    slug = "eu_profiles"
+    body = (f"<figure><figcaption>{title}{info_icon(info)}</figcaption>"
+            f'<div class=pcontrols>{controls}<span class=pbuttons><button type=button id=pcsv>Data (CSV)</button></span></div>'
+            '<div id=pchart class=plotly-graph-div style="height:860px"><p class=note>Loading…</p></div>'
+            f'<p class=save data-name="{slug}" data-title="{title}">Download chart: '
+            "<button type=button data-as=png>PNG</button><button type=button data-as=pdf>PDF</button></p>"
+            f"<p class=note>{html.escape(note)}</p></figure>"
+            f"<script>window.CAN_PROFILES_META={data};{PROFILES_JS}</script>")
+    return ("profiles", "Hour by hour", finding, lead, [body])
+
+
+#: the profiles window: controls, loading of the data files, resampling, the chart, CSV
+PROFILES_JS = r"""
+(function(){
+var M=window.CAN_PROFILES_META,D=window.CAN_PROFILES=window.CAN_PROFILES||{},gd=document.getElementById("pchart");
+var views=Object.keys(M.views),first=views[0];
+var FREQ=[["3h","Every "+M.step_hours+" hours"],["D","Daily"],["W","Weekly"],["M","Monthly"]];
+var st={year:String(M.last),v1:first,s1:"0",v2:first,s2:"1",freq:"3h"};
+function sel(k){return document.querySelector('.pcontrols select[data-k="'+k+'"]');}
+function fill(k,opts){var s=sel(k);s.innerHTML=opts.map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>';}).join("");s.value=st[k];}
+function sides(v){return M.views[v].sides;}
+function setup(){
+  fill("year",M.horizons.map(function(h){return [String(h),String(h)];}));
+  fill("v1",views.map(function(v){return [v,v];}));fill("v2",views.map(function(v){return [v,v];}));
+  fill("s1",sides(st.v1).map(function(x,i){return [String(i),x];}));fill("s2",sides(st.v2).map(function(x,i){return [String(i),x];}));
+  fill("freq",FREQ);
+  document.querySelectorAll(".pcontrols select").forEach(function(s){s.addEventListener("change",function(){
+    st[s.dataset.k]=s.value;
+    if(s.dataset.k==="v1")fill("s1",sides(st.v1).map(function(x,i){return [String(i),x];}));
+    if(s.dataset.k==="v2")fill("s2",sides(st.v2).map(function(x,i){return [String(i),x];}));
+    draw();});});
+  document.getElementById("pcsv").addEventListener("click",csv);
+}
+function load(v){
+  var name=M.views[v].files[st.year];
+  if(!name)return Promise.resolve(null);
+  if(D[name])return Promise.resolve(D[name]);
+  return new Promise(function(ok,ko){var e=document.createElement("script");e.src="profiles/"+name+".js";
+    e.onload=function(){ok(D[name]);};e.onerror=function(){ko(new Error("data file "+name+".js not found"));};document.head.appendChild(e);});
+}
+var t0=new Date(M.start.replace(" ","T")+"Z");
+function stamp(i){return new Date(t0.getTime()+i*M.step_hours*3600e3);}
+function periods(){
+  var key=[],x=[],last=null;
+  for(var i=0;i<M.steps;i++){
+    var d=stamp(i),k;
+    if(st.freq==="3h")k=i;else if(st.freq==="D")k=Math.floor(i*M.step_hours/24);
+    else if(st.freq==="W")k=Math.floor(i*M.step_hours/168);else k=d.getUTCMonth();
+    if(k!==last){x.push(d.toISOString().slice(0,16).replace("T"," "));last=k;}
+    key.push(x.length-1);
+  }
+  return {key:key,x:x};
+}
+function units(v){
+  var co2=M.views[v].unit!=="GW";
+  if(st.freq==="3h")return {u:co2?"kt/h":"GW",f:1};
+  if(st.freq==="D")return {u:co2?"kt":"GWh",f:M.step_hours};
+  return {u:co2?"Mt":"TWh",f:M.step_hours/1000};
+}
+/* one side of one carrier: positive (production) or negative (consumption) parts of every
+   series, summed per period, largest yearly total first (drawn at the bottom) */
+function side(data,v,s,P){
+  var sign=s==="0"?1:-1,U=units(v),out=[];
+  data.series.forEach(function(se){
+    var y=new Array(P.x.length).fill(0),tot=0;
+    for(var i=0;i<se.v.length;i++){var a=sign*se.v[i];if(a>0){y[P.key[i]]+=a/data.scale*U.f;tot+=a;}}
+    if(tot<=0)return;
+    var name=se.name==="Net imports"&&sign<0?"Net exports":se.name;
+    out.push({name:name,color:se.color,y:y,tot:tot});
+  });
+  out.sort(function(a,b){return b.tot-a.tot;});
+  return out;
+}
+var shown=[],turn=0;
+function draw(){
+  var mine=++turn;
+  Promise.all([load(st.v1),load(st.v2)]).then(function(r){
+    if(mine!==turn)return;  /* a later choice is being drawn */
+    var P=periods(),traces=[],step=st.freq!=="3h";shown=[];
+    [[st.v1,st.s1,r[0]],[st.v2,st.s2,r[1]]].forEach(function(c,row){
+      if(!c[2])return;
+      var U=units(c[0]),label=sides(c[0])[+c[1]];
+      var rows=side(c[2],c[0],c[1],P);
+      shown.push({title:c[0]+" – "+label.toLowerCase(),unit:U.u,rows:rows});
+      rows.forEach(function(se){
+        traces.push({type:"scatter",mode:"lines",x:P.x,y:se.y,name:se.name,stackgroup:"g"+row,
+          line:{width:0,shape:step?"hv":"linear"},fillcolor:se.color,marker:{color:se.color},
+          xaxis:row?"x2":"x",yaxis:row?"y2":"y",legend:row?"legend2":"legend",
+          hovertemplate:"%{y:,.1f} "+U.u+"<extra>"+se.name+"</extra>"});
+      });
+    });
+    var leg={traceorder:"reversed",x:1.01,xanchor:"left",yanchor:"top",font:{size:11},
+      groupclick:"toggleitem",itemdoubleclick:"toggleothers"};
+    var ttl=function(i){var s=shown[i];return s?"<b>"+s.title+"</b> ["+s.unit+"]":"";};
+    var layout={height:860,margin:{l:64,r:10,t:40,b:40},paper_bgcolor:"#fff",plot_bgcolor:"#fff",
+      font:{size:13,color:"#1d2b2a",family:"system-ui, sans-serif"},hovermode:"x unified",
+      xaxis:{matches:"x2",anchor:"y",showticklabels:false,tickformat:"%d %b",gridcolor:"#e3e3e3"},
+      xaxis2:{anchor:"y2",tickformat:"%d %b",gridcolor:"#e3e3e3",hoverformat:step?"%d %b":"%d %b %H:%M"},
+      yaxis:{domain:[0.55,1],title:{text:shown[0]?shown[0].unit:""},gridcolor:"#e3e3e3",rangemode:"tozero"},
+      yaxis2:{domain:[0,0.45],title:{text:shown[1]?shown[1].unit:""},gridcolor:"#e3e3e3",rangemode:"tozero"},
+      legend:Object.assign({y:1},leg),legend2:Object.assign({y:0.45},leg),
+      annotations:[0,1].map(function(i){return {text:ttl(i),xref:"paper",yref:"paper",x:0,y:i?0.46:1.01,
+        xanchor:"left",yanchor:"bottom",showarrow:false,font:{size:14}};})};
+    if(!gd._fullLayout)gd.innerHTML="";  /* the "Loading" text, before the first chart */
+    Plotly.react(gd,traces,layout,{responsive:true,displaylogo:false,
+      modeBarButtonsToRemove:["select2d","lasso2d","autoScale2d","toImage"]});
+    var box=document.querySelector('#profiles .save');
+    if(box)box.dataset.name="eu_profiles_"+st.year+"_"+st.v1.replace(/ /g,"_")+"_"+st.v2.replace(/ /g,"_")+"_"+st.freq;
+  }).catch(function(e){Plotly.purge(gd);gd.innerHTML='<p class=note>'+e.message+'</p>';});
+}
+function csv(){
+  if(!shown.length)return;
+  var P=periods(),head=["time"],cols=[];
+  shown.forEach(function(s){s.rows.forEach(function(r){head.push(s.title+": "+r.name+" ["+s.unit+"]");cols.push(r.y);});});
+  var lines=[head.map(function(h){return '"'+h.replace(/"/g,'""')+'"';}).join(",")];
+  for(var i=0;i<P.x.length;i++)lines.push([P.x[i]].concat(cols.map(function(c){return +c[i].toFixed(3);})).join(","));
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([lines.join("\n")+"\n"],{type:"text/csv"}));
+  a.download="eu_profiles_"+st.year+"_"+st.freq+".csv";document.body.appendChild(a);a.click();a.remove();
+}
+setup();draw();
+})();
+"""
 
 
 def imports_coal(src):
@@ -930,6 +1104,10 @@ th,td{padding:.42rem .6rem;border-bottom:1px solid var(--line);text-align:right;
 tbody th,thead th:first-child{text-align:left;font-weight:500;white-space:normal}td.u{color:var(--muted)}
 .save{color:var(--muted);font-size:.85rem;margin:.2rem 0 .5rem}
 .save button{font:inherit;color:var(--accent);background:none;border:1px solid var(--line);border-radius:4px;padding:.1rem .6rem;margin-left:.4rem;cursor:pointer}
+.pcontrols{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:flex-end;margin:.6rem 0 .8rem;font-size:.85rem;color:var(--muted)}
+.pcontrols label{display:flex;flex-direction:column;gap:.15rem}
+.pcontrols select{font:inherit;font-size:.92rem;color:var(--ink);padding:.25rem .4rem;border:1px solid var(--line);border-radius:4px;background:#fff}
+.pcontrols button{font:inherit;color:var(--accent);background:none;border:1px solid var(--line);border-radius:4px;padding:.3rem .7rem;cursor:pointer}
 .save button:hover,.save button:focus-visible{border-color:var(--accent)}.save button:disabled{opacity:.5;cursor:wait}
 details{margin:.5rem 0}summary{cursor:pointer;color:var(--accent);font-size:.92rem}
 .soon{background:var(--soft);padding:1.1rem 1.3rem;margin:1.5rem 0}
