@@ -7,6 +7,17 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-17 **Modern report** (user brief `html_report` of the workspace; pypsa2html
+  `can-climact` `c549038`, decision D33, `docs/MODERN_REPORT.md`): generic report for any
+  PyPSA-Eur run, `python -m pypsa2html.modern build --config <run>/pypsa2html.yaml --out
+  <run>/report_modern`. One self-contained page per country, all modelled countries and the
+  EU; tabs: overview (key figures), final demand (sector x carrier, four views), electricity,
+  capacities and their yearly output, energy Sankey, emissions, building heat; stacked areas
+  with a pie per year, data tables, PNG / PDF, one .ods per page; statistics year from
+  `statistics_2025.csv`. Test report of -imp-cc 3h built locally (4 min, 6.2 GB):
+  `results/<-imp-cc run>/report_modern/` (not published). Capacities checked against the
+  existing report's tables (EU, every row equal).
+
 - 2026-12-17 **CAN page: model documentation** (user): side page `can_report/methodology.html`
   and `methodology.pdf` (headless Chrome), `scripts/build_can_methodology.py`: sources, methods
   and assumptions per topic (overview, set-up, downscaling, demand, supply, networks, emissions,
