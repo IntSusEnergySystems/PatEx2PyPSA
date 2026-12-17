@@ -7,6 +7,15 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-17 **CAN page: model documentation** (user): side page `can_report/methodology.html`
+  and `methodology.pdf` (headless Chrome), `scripts/build_can_methodology.py`: sources, methods
+  and assumptions per topic (overview, set-up, downscaling, demand, supply, networks, emissions,
+  reporting) in cards of one layout, "what comes from where" matrix, register of the 45 key
+  assumptions and 70 numbered sources. Text summarises the fork's `docs/*.md`; run settings
+  (horizons, CO2 cap, countries, nodes, time steps, climate shift, cost of capital) read from
+  `n.meta` of the solved network. Linked from the CAN page menu and Method section; published
+  2026-12-17 in `pypsa_results/CAN_report/`.
+
 - 2026-12-17 **CAN page: production and consumption profiles** (user; adapted from Climact's
   Streamlit page `pypsa_profiles.md`): section "Hour by hour", two stacked charts (carrier,
   production or consumption, year; every time step, or daily / weekly / monthly sums), EU only,

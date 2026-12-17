@@ -14,7 +14,9 @@ add, or move items to "Done" with the commit.
   `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h,
   published 2026-12-17 as `pypsa_results/CAN_report/`. Clean energy share, gas supplier table and .ods download added 2026-12-16;
   profiles window (`scripts/can_report_profiles.py`, run it before `build_can_report.py`)
-  2026-12-17, maybe for the 1h run later. To add:
+  2026-12-17, maybe for the 1h run later. Model documentation side page (`methodology.html` + PDF,
+  `scripts/build_can_methodology.py ... --pdf`, after `build_can_report.py`) published 2026-12-17;
+  update its text when a fork `docs/<sector>.md` changes. To add:
   new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
   flexibility (Elia reference vs High Flex, V2G). National nuclear plans: official sources
   still to read.

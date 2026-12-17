@@ -837,6 +837,8 @@ Ember (electricity and capacities 2025).</li>
 <li><b>References.</b> Energy efficiency target: Directive (EU) 2023/1791, Article 4. Nuclear outlook:
 <a href="https://energy.ec.europa.eu/topics/nuclear-energy/nuclear-investment-needs_en">European Commission, Nuclear investment needs</a>.
 Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
+<li><b>Model documentation.</b> Data sources, methods and assumptions, topic by topic, with a register of every key
+assumption: <a href="methodology.html">How the model works</a> (also as PDF).</li>
 </ul>"""
     profiles = profiles_section(results, last)
     if profiles:
@@ -846,7 +848,9 @@ Smart charging: Elia, Adequacy and Flexibility Study 2025.</li>
     for k, (i, title, finding, lead, parts) in enumerate(sections):
         main_html += (f'<section id="{i}"><p class=eyebrow>{title}</p><h2>{finding}</h2>'
                       f"{f'<p class=lead>{lead}</p>' if lead else ''}{''.join(parts)}</section>")
-    link = f'<a class=full href="{html.escape(full_report)}">Full results</a>' if full_report else ""
+    # side page written by build_can_methodology.py into the same folder
+    link = '<a class=full href="methodology.html">Model documentation</a>'
+    link += f'<a href="{html.escape(full_report)}">Full results</a>' if full_report else ""
     ods = spreadsheet(SHEETS, [
         "The EU energy system to 2040: key results", f"CAN Europe PAC 2.0 scenario. {scenario}.",
         f"{REF}: official statistics; {', '.join(map(str, horizons))}: model results.", f"Run {run}"])
