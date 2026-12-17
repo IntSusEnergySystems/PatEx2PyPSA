@@ -11,8 +11,8 @@ add, or move items to "Done" with the commit.
 ## Next
 
 - [ ] **T49 CAN Europe report page** (user, 2026-12-15; `scripts/can_report_data.py`, then
-  `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h, not
-  published. Clean energy share, gas supplier table and .ods download added 2026-12-16;
+  `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h,
+  published 2026-12-17 as `pypsa_results/CAN_report/`. Clean energy share, gas supplier table and .ods download added 2026-12-16;
   profiles window (`scripts/can_report_profiles.py`, run it before `build_can_report.py`)
   2026-12-17, maybe for the 1h run later. To add:
   new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
