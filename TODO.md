@@ -11,9 +11,9 @@ add, or move items to "Done" with the commit.
 ## Next
 
 - [ ] **T51 Modern report** (user, 2026-12-17; pypsa2html `modern`, `docs/MODERN_REPORT.md`):
-  test report of -imp-cc 3h in `results/<-imp-cc run>/report_modern/`, not published. Waiting
-  for Julien's review of structure and remarks; then publish (`pypsa_results/<name>/`) and
-  decide whether it replaces the existing report.
+  test report of -imp-cc 3h in `results/<-imp-cc run>/report_modern/`, published 2026-12-17 as
+  `pypsa_results/reference-green_import_modern/` (rsync without `data/`). Waiting for Julien's
+  review of structure and remarks; then decide whether it replaces the existing report.
 - [ ] **T49 CAN Europe report page** (user, 2026-12-15; `scripts/can_report_data.py`, then
   `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h,
   published 2026-12-17 as `pypsa_results/CAN_report/`. Clean energy share, gas supplier table and .ods download added 2026-12-16;
