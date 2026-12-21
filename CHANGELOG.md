@@ -1267,6 +1267,13 @@ Not modified. Used as is (`patex run`, dataset `47.x.4` on S3).
 
 ## PATEX_PyPSA
 
+### 2026-12-21 — Cluster access with a shared back-off
+
+`scripts/cluster/cluster_ssh.sh <host> '<cmd>'`: one command on a CÉCI cluster through the
+shared SSH master; after a failed login (gateway time-out) no session tries again for 60 min.
+`scripts/cluster/cluster_status.sh <host> [days] [jobids]`: queue, accounting and log tails in
+one call. Why: the CÉCI gateway throttled the logins twice (2026-12-06, 2026-12-21).
+
 ### 2026-12-14 — Electricity supply mix as one stacked area chart
 
 Key figures of every node: the electricity mix pie (one button per horizon) became one
