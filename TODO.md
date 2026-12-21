@@ -83,7 +83,8 @@ add, or move items to "Done" with the commit.
   report published 2026-12-15 as `reference-green_import/` (job 8282303). Figures: FINDINGS
   2026-12-15. 1h: launched 2026-12-15 on nic5 `hmem` (fork `d1615d35`; prep
   11513786, solve 11513787, resume 11513788): optimal 3/3, copied back, ledgers = 2h's,
-  compared with 2h and 3h 2026-12-21 (FINDINGS). Left: delete the nic5 copies (approval).
+  compared with 2h and 3h 2026-12-21 (FINDINGS). CAN pages of 2h and 1h built 2026-12-21
+  (local, not published). Left: delete the nic5 copies (approval).
   Left: -sur-imp's validation (prices in the logs) was not redone; its online report removed.
   Left: the -hpt-tb report lacks the new electrification chart and the line-style
   change of the self-sufficiency chart, and the `Europe` region of the supply page

@@ -124,7 +124,10 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   resume 11513788 did 2040; optimal 3/3, copied back, ledgers equal to the 2h run's. Compared
   with 2h and 3h from the make_summary csvs (figures in private FINDINGS): system cost converges
   with the time step, main capacities within 1 % of 2h; decentral heat storage, rural heat
-  pumps and rooftop PV are the resolution-sensitive items.
+  pumps and rooftop PV are the resolution-sensitive items. CAN pages of the 2h and 1h runs
+  built (user): EU pages key_figures, fec, supply on Lemaitre4 (pypsa2html `9ec48d3`, config
+  from the current `pypsa2html_config.py`), then `can_report_data.py`, `can_report_profiles.py`,
+  `build_can_methodology.py --pdf`, `build_can_report.py` locally; not published.
 
 - 2026-12-14 **Domestic gas field capacity** (user; `import_limits.domestic_gas_capacity_fit`):
   each PatEx country's gas field capacity >= its domestic cap / 8760 h. GEM lists only the
