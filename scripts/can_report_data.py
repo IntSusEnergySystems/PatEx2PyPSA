@@ -41,6 +41,9 @@ GAS_LINKS = {
     "land transport gas": "Transport and shipping", "shipping gas": "Transport and shipping",
 }
 GAS_LOADS = {"gas feedstock for industry": "Industry: feedstock"}
+#: links drawing gas on a further port (bus2, bus3, ...) -> sector of the chart
+#: (refinery own use, ``patex.refinery_own_use``)
+GAS_SIDE_INPUTS = {"oil refining": "Energy sector and other transformation"}
 #: links between gas buses: not a use
 GAS_GRID = {"gas pipeline", "gas pipeline new"}
 #: final gas use of the statistics (``indicator.fec_matrix`` rows) -> sector
@@ -77,7 +80,28 @@ def gas_use(n, eu, w):
     if not set(loads.carrier) <= set(GAS_LOADS):
         raise ValueError(f"gas loads without a sector: {set(loads.carrier)}")
     load = series(n, "Load", "p", loads.index).mul(w, axis=0).sum() / 1e6
-    return out.add(load.groupby(loads.carrier.map(GAS_LOADS)).sum(), fill_value=0.0)
+    out = out.add(load.groupby(loads.carrier.map(GAS_LOADS)).sum(), fill_value=0.0)
+    return out.add(gas_side_inputs(n, buses, w), fill_value=0.0)
+
+
+def gas_side_inputs(n, buses, w):
+    """Gas drawn on the further ports of multi-port links (e.g. the refinery gas of
+    ``oil refining``, ``bus3...``) [TWh], by sector. ``p<k>`` is positive where the
+    link withdraws from the bus."""
+    ports = sorted(int(c[3:]) for c in n.links.columns
+                   if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) >= 2)
+    total = pd.Series(dtype=float)
+    for k in ports:
+        links = n.links[n.links[f"bus{k}"].isin(buses) & (n.links[f"efficiency{k}"] < 0)]
+        if links.empty:
+            continue
+        unknown = set(links.carrier) - set(GAS_SIDE_INPUTS)
+        if unknown:
+            raise ValueError(f"gas drawn on port {k} of links without a sector: {unknown}")
+        p = getattr(n.links_t, f"p{k}").reindex(columns=links.index, fill_value=0.0)
+        energy = p.clip(lower=0).mul(w, axis=0).sum() / 1e6
+        total = total.add(energy.groupby(links.carrier.map(GAS_SIDE_INPUTS)).sum(), fill_value=0.0)
+    return total
 
 
 def flows_of(frame, w):

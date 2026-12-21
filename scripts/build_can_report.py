@@ -757,8 +757,11 @@ def build(root, run, scenario, full_report):
                    data_table(gas[gas.sum(axis=1) > 0], "TWh/year", extra=("bcm", bcm)),
                    f"{REF}: plants from Eurostat's monthly gas statistics of 2025 (main activity producers); final uses "
                    "from the 2024 energy balances, the latest; the grey part is the rest of the 2025 demand (energy "
-                   "sector, industrial cogeneration, hydrogen production in refineries, losses). The model has no "
-                   "separate item for it, nor for gas in agriculture."),
+                   "sector, industrial cogeneration, hydrogen production in refineries, losses). "
+                   + ("In the model years the grey part is the refineries' own gas (PatEx's refinery own use per "
+                      "unit of oil refined); the model has no other energy-sector gas, nor gas in agriculture."
+                      if gas.loc["Energy sector and other transformation", horizons].sum() > 0 else
+                      "The model has no separate item for it, nor for gas in agriculture.")),
             figure("Gas: today's suppliers against future demand", fig_suppliers,
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
