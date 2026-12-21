@@ -1276,6 +1276,16 @@ Not modified. Used as is (`patex run`, dataset `47.x.4` on S3).
 
 ## PATEX_PyPSA
 
+### 2026-12-21 — CAN page: imports above the 2025 level in the supplier charts
+
+`build_can_report.py`: where a run's EU fossil gas or oil demand is above every supplier held at
+its 2025 level (plus Norway / UK forecasts and domestic production), the gas and oil supplier
+charts get a hatched top layer "Imports above the 2025 level" equal to the gap, its row in the
+data table and pies, and one sentence in the chart note; before, the page stopped with "demand
+without a supplier". Drawn only where needed: pages of runs without a gap are unchanged
+(checked on -imp-cc 3h). Why: the 2010 weather-year run needs extra gas imports in 2030 (user,
+2026-12-21).
+
 ### 2026-12-21 — Cluster access with a shared back-off
 
 `scripts/cluster/cluster_ssh.sh <host> '<cmd>'`: one command on a CÉCI cluster through the

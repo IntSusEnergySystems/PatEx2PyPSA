@@ -30,6 +30,8 @@ from pypsa2html.charts.keyfigures import _KF_POWER_PANELS, _capacity_panels, inf
 from pypsa2html.report.render import PLOTLY_CDN, figure_to_html
 
 REF = 2025
+#: top layer of the supplier charts where demand exceeds every supplier at its REF level
+EXTRA_IMPORTS = f"Imports above the {REF} level"
 #: 1 bcm of natural gas = 36 PJ (lower heating value; 40 MJ/m3 gross x 0.9)
 TWH_PER_BCM = 10.0
 TWH_PER_MTOE = 11.63
@@ -309,6 +311,19 @@ def phaseout_chart(source, fuel, unit, factor):
         t.customdata, t.y = twh, (twh * factor).round(2)
         t.hovertemplate = (f"{html.escape(t.name)}: %{{y:,.0f}} {unit} "
                            "(%{customdata:,.0f} TWh)<extra></extra>")
+    # demand above every supplier (e.g. a cold weather year): the missing volume can only come
+    # from imports beyond their 2025 level, drawn as a top layer where it is needed
+    filled = [t for t in fig.data if t.fillcolor]
+    lines = [t for t in fig.data if not t.fillcolor]
+    extra = np.clip(np.asarray(lines[0].customdata) - np.sum([t.customdata for t in filled], axis=0), 0.0, None)
+    if extra.max() > 1.0:
+        fig.add_scatter(x=filled[-1].x, y=(extra * factor).round(2), customdata=extra.round(3),
+                         name=EXTRA_IMPORTS, stackgroup=filled[-1].stackgroup, mode="lines",
+                         fillcolor="#bdbdbd", fillpattern={"shape": "/", "fgcolor": "#525252"},
+                         line={"color": "#525252", "width": 0.5},
+                         hovertemplate=(f"{EXTRA_IMPORTS}: %{{y:,.1f}} {unit} "
+                                        "(%{customdata:,.0f} TWh)<extra></extra>"))
+        fig.data = tuple(filled) + (fig.data[-1],) + tuple(lines)  # on top of the stack, under the lines
     fig.layout.shapes, fig.layout.annotations = [], []
     fig.add_vrect(x0=REF, x1=REF + 2.5, fillcolor="rgba(128,128,128,0.12)", line_width=0,
                   layer="below")
@@ -316,6 +331,17 @@ def phaseout_chart(source, fuel, unit, factor):
     finish(fig, unit, 500)
     fig.update_layout(legend={"traceorder": "reversed"})
     return fig
+
+
+def extra_imports_note(available, unit, factor):
+    """Sentence for the chart note when the top layer of extra imports is drawn, else ''."""
+    if EXTRA_IMPORTS not in available.index:
+        return ""
+    extra = available.loc[EXTRA_IMPORTS]
+    extra = extra[extra > 1.0]
+    years = ", ".join(f"{num(v * factor, 1)} {unit} in {y}" for y, v in extra.items())
+    return (f" In this run demand is above all these suppliers: the hatched top layer is what would have to be "
+            f"imported beyond the {REF} level ({years}).")
 
 
 def used_by_supplier(fig, years):
@@ -736,7 +762,7 @@ def build(root, run, scenario, full_report):
             figure("Gas: today's suppliers against future demand", fig_suppliers,
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
-                   f"longer needed. {ru['gas']} The buttons show, for one year, the share of each "
+                   f"longer needed.{extra_imports_note(available, 'bcm', bcm)} {ru['gas']} The buttons show, for one year, the share of each "
                    "supplier in the gas used.<br>Origin of the gas: Eurostat asks for the country that produced it, but pipeline gas is "
                    "sometimes reported under the last country it crossed. The clear cases are corrected here (Tunisia: North "
                    "Africa; Turkey and Serbia: Russia or Caspian). Gas that only passed through the United Kingdom cannot be told "
@@ -752,7 +778,7 @@ def build(root, run, scenario, full_report):
                    "(TurkStream: Russia; TANAP/TAP: Caspian), Tunisia to North Africa. France does not publish the "
                    "origin of its LNG: it is in other countries."),
             figure("Oil: today's suppliers against future demand", fig_oil,
-                   f"Crude oil and products, read in the same way, pie charts included. {ru['oil']}<br>"
+                   f"Crude oil and products, read in the same way, pie charts included.{extra_imports_note(oil_available, 'Mtoe', mtoe)} {ru['oil']}<br>"
                    "Origin of the oil: crude oil is recorded under the country that produced it, even when it passes through "
                    "others. Refined products are recorded under the country that refined or shipped them, so the crude they were "
                    "made from may come from elsewhere.",
