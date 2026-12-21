@@ -120,7 +120,11 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
 - 2026-12-15 **-imp-cc at 1h** (user; fork `d1615d35`, overlay `...-imp-cc-1h-nic5.yaml`): same
   settings as the 2h run, nic5 `hmem` (64 cores / 900000M), solved horizon by horizon with a
-  resume job. Launched.
+  resume job. Launched. 2026-12-21: solve 11513787 did 2030 and 2035 (exit 75 by design),
+  resume 11513788 did 2040; optimal 3/3, copied back, ledgers equal to the 2h run's. Compared
+  with 2h and 3h from the make_summary csvs (figures in private FINDINGS): system cost converges
+  with the time step, main capacities within 1 % of 2h; decentral heat storage, rural heat
+  pumps and rooftop PV are the resolution-sensitive items.
 
 - 2026-12-14 **Domestic gas field capacity** (user; `import_limits.domestic_gas_capacity_fit`):
   each PatEx country's gas field capacity >= its domestic cap / 8760 h. GEM lists only the
