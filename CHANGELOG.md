@@ -7,6 +7,13 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-21 **Runs on the current model** (user): overlays `...-ens-oil-sur-imp-cc-upd`,
+  `-imp-cc-upd-{m20,m10,p10,p20}` and `-noimp-upd` redo the green-imports reference, the
+  H2/NH3 import price sensitivity and the no-imports run with `config.patex.yaml` as it stands
+  (nuclear operation T52, no new nuclear; refinery own use T53; gas netback and field capacity
+  T47; EU gas caps from 2025 T50) and a CO2 cap of -55 % (2030), -72.5 % (2035), -90 % (2040)
+  of 1990 (was -50 / -70 / -90). Launched on Lemaitre4 2026-12-21 (EU28 3h). T53 also
+  cherry-picked onto `feature/eu-downscale`, the branch the cluster jobs import.
 - 2026-12-21 **Refinery own use** (user; T53): new `patex.refinery_own_use` (true in
   `config.patex.yaml`). The `oil refining` link now loses PatEx's own oil per MWh of crude
   (refinery gas, coke, fuel oil burnt on site), takes PatEx's refinery gas (fossil, bio,
