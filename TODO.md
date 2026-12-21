@@ -10,6 +10,15 @@ add, or move items to "Done" with the commit.
 
 ## Next
 
+- [ ] **T52 Nuclear operation** (user, 2026-12-21; fork `b1b2be72`, `docs/energy.md` "Operation in
+  `config.patex.yaml`"): availability = PRIS mean 2015-2024, monthly profile
+  (`data/nuclear_monthly_profile.csv`, `scripts/build_nuclear_monthly_profile.py`), must-run 0.5 of
+  the available capacity, existing and new reactors. Not yet run, not on Lemaitre4 (deploy the fork;
+  the profile CSV is tracked, the raw data in `data/nuclear_availability/` are not needed there).
+  Check at the next run: log `Nuclear fleet <h> availability` (FR annual 0.685, lowest month 0.598,
+  highest 0.844), French modulation vs the 11 TWh of -imp-cc 2040. Then recompute the break-even
+  map with `breakeven_zones.py ... --rules current` on the new prices. Open: the three load-following
+  sources (EDF 2026 study, EUR Vol. 2 §2.9, Spain 2025) were seen only via summaries.
 - [ ] **T51 Modern report** (user, 2026-12-17; pypsa2html `modern`, `docs/MODERN_REPORT.md`):
   test report of -imp-cc 3h in `results/<-imp-cc run>/report_modern/`, published 2026-12-17 as
   `pypsa_results/reference-green_import_modern/` (rsync without `data/`). Waiting for Julien's

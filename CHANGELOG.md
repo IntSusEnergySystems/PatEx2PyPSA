@@ -7,6 +7,15 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-21 **Nuclear operation** (user; fork `b1b2be72`, T52): `nuclear_fleet` gets
+  `availability_years`, `monthly_profile` and `must_run_share` (default off). `config.patex.yaml`:
+  availability = PRIS mean 2015-2024 (France 0.685, was 2023's 0.622), monthly factors per country
+  from Eurostat `nrg_cb_pem` and, for France, RTE eco2mix weekly peaks (outages in summer), must-run
+  half of the available capacity (was 0.10 below it), for existing and new reactors. Why: the old
+  floor kept France at its minimum 23 % of the time in 2040 with 11 TWh of modulation, against more
+  than 30 TWh in 2024. Not yet run. Also: break-even map of new nuclear per price zone published
+  (`pypsa_results/nuclear_breakeven/`, private notes).
+
 - 2026-12-21 **Weather-year and new-nuclear runs analysed** (no code change): -imp-cc-wy{2023,
   2010,2009,2020} (fork `84ce29ce` on Lemaitre4, `jobs/launch_wy_all.sh`, 2030-2040 all with the
   weather year, no warming shift, existing heaters fixed at wy2023's) and -imp-cc-nuc-{5000,4000}
