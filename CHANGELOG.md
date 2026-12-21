@@ -7,6 +7,13 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-21 **Weather-year and new-nuclear runs analysed** (no code change): -imp-cc-wy{2023,
+  2010,2009,2020} (fork `84ce29ce` on Lemaitre4, `jobs/launch_wy_all.sh`, 2030-2040 all with the
+  weather year, no warming shift, existing heaters fixed at wy2023's) and -imp-cc-nuc-{5000,4000}
+  (2040 only from -imp-cc's 2035) copied back and validated; wy1996 not solved (Gurobi session
+  limit), the 2040-only weather runs cancelled earlier by the user. Comparison script and figures in
+  `private_notes/` (`weather_years/compare_wy.py`, FINDINGS 2026-12-21).
+
 - 2026-12-17 **Modern report** (user brief `html_report` of the workspace; pypsa2html
   `can-climact` `c549038`, decision D33, `docs/MODERN_REPORT.md`): generic report for any
   PyPSA-Eur run, `python -m pypsa2html.modern build --config <run>/pypsa2html.yaml --out

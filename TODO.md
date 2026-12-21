@@ -97,20 +97,16 @@ add, or move items to "Done" with the commit.
   only the changed report pages (supply, key figures) and compare with -hpt-tb; the
   supply page now has the per-fuel-group self-sufficiency lines (pypsa2html `f7457e8`).
 
-- [ ] **New nuclear cost sensitivity** (user, 2026-12-16): option `nuclear_fleet.new_build`
-  (fork `docs/energy.md` "New nuclear plants"), overnight cost 8 000 / 6 500 / 5 000 / 4 000
-  EUR/kW at 7 % (no separate rate for nuclear), runs `…-imp-cc-nuc{,-6500,-5000,-4000}`, 2040
-  only from the -imp-cc 2035 network (`patex.brownfield_run`). Launched on Lemaitre4
-  2026-12-16: prep / solve 8286024 / 025, 026 / 027, 028 / 029, 030 / 031.
-  8 000 and 6 500 solved and copied back; 5 000 and 4 000 failed at the start (too many Gurobi
-  sessions), solves resubmitted as 8292496 / 8292497 behind weather-year solves. When done: log line
-  `Nuclear new build 2040`, optimal, ledger, copy back, new nuclear GW per node, what it
-  replaces, system cost against -imp-cc 2040, FINDINGS. The ±15 / ±30 % overlays are superseded.
+- [x] **New nuclear cost sensitivity** (user, 2026-12-16): runs `…-imp-cc-nuc{,-6500,-5000,-4000}`
+  (8 000 / 6 500 / 5 000 / 4 000 EUR/kW, 2040 only). All solved, validated (optimal, ledger,
+  break-even = cost where built) and copied back 2026-12-21; figures in private FINDINGS.
+  Left: price-zone map (user).
 
-- [ ] **Weather-year runs** (user, 2026-12-15 / 16): `…-imp-cc-wy{2023,2010,1996,2009,2020}`,
-  2030, 2035 and 2040 all optimised with the same weather, 3h (fork `2aa9ee8d`, `docs/energy.md`
-  "Other weather years"); Lemaitre4 jobs 8284887-896. Check composed_2030, release the solves,
-  validate, compare costs, capacities, prices and the break-even cost of new nuclear with wy2023.
+- [x] **Weather-year runs** (user, 2026-12-15 / 16): `…-imp-cc-wy{2023,2010,2009,2020}` solved,
+  validated (optimal 3/3, ledgers differ only in building and district heat) and copied back
+  2026-12-21; costs, capacities, prices and new-nuclear break-even compared with wy2023 (private
+  FINDINGS). wy1996 not solved (Gurobi session limit) and not resubmitted (user, 2026-12-21).
+  Open: wy2020's `plot_balance_map_interactive` (co2_stored) fails with KeyError 'bus'.
 
 - [ ] **Bound the pool tie-break variables** (fork `solve_network` pool_terms): x, y have
   no upper bound, only the 0.2 EUR/MWh penalty; with crossover off the barrier can stop
