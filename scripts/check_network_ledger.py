@@ -530,8 +530,34 @@ print("\nCO2 intensity [tCO2/MWh]: carrier, link checked, network, PatEx")
 for carrier, links in fuel_links.items():
     for link in links:
         eff = n.links.loc[n.links.carrier == link, "efficiency2"]
+        if carrier == "oil refining" and "bus3" in n.links and (n.links.loc[eff.index, "bus3"] != "").any():
+            continue  # refinery own use on the link: checked below
         if carrier == "oil refining":
             # emitted per MWh of crude input; PatEx's factor is per MWh of output
             eff = eff / n.links.loc[n.links.carrier == link, "efficiency"]
         if len(eff) and carrier in co2:
             print(f"  {carrier:12s} {link:20s} {eff.mean():.6f} {co2[carrier]:.6f}")
+
+# refinery own use on the refining link (patex.refinery_own_use)
+refinery_file = inputs / f"patex_refinery_{args.horizon}.csv"
+ref = n.links[n.links.carrier == "oil refining"]
+if refinery_file.exists() and len(ref) == 1 and "bus3" in n.links and ref.iloc[0]["bus3"]:
+    from patex_pypsa.refinery import refinery_intensities
+
+    want = refinery_intensities(pd.read_csv(refinery_file, index_col=0)["value"])
+    link = ref.iloc[0]
+    k = [c[3:] for c in n.links.columns if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) > 2]
+    ports = pd.Series({link[f"bus{i}"]: -link[f"efficiency{i}"] for i in k if link[f"bus{i}"]})
+    carrier_of = ports.index.map(n.buses.carrier)
+    got = ports.groupby(carrier_of).sum()
+    got = pd.Series({
+        "own oil": 1 - link.efficiency,
+        "gas": got.filter(like="gas").sum(),
+        "electricity": got.get("AC", 0.0),
+        "heat": got.filter(like="heat").sum(),
+    })
+    expected_co2 = want["own oil"] * co2["oil"] + want["gas"] * co2["gas"]
+    print("\nRefinery own use per MWh of crude: item, network, PatEx")
+    for item in got.index:
+        print(f"  {item:12s} {got[item]:.6f} {want[item]:.6f}")
+    print(f"  {'CO2 [t]':12s} {link.efficiency2:.6f} {expected_co2:.6f}  ({len(ports)} ports)")

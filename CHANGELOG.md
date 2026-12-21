@@ -7,6 +7,19 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-21 **Refinery own use** (user; T53): new `patex.refinery_own_use` (true in
+  `config.patex.yaml`). The `oil refining` link now loses PatEx's own oil per MWh of crude
+  (refinery gas, coke, fuel oil burnt on site), takes PatEx's refinery gas (fossil, bio,
+  synthetic: the model picks the origin), electricity and heat per MWh of crude at the refinery
+  nodes (new rule `build_patex_refinery_key`: Hotmaps 2014 refinery emissions, EU-wide key) and
+  emits the CO2 of the oil and gas it burns. Before, the link's loss was PatEx's refinery CO2
+  expressed as crude, so the refinery gas volume, the biomethane and e-gas of PatEx's refinery
+  fuel switches, and the electricity and heat were missing. PatEx's flat refinery efficiency is
+  not taken (Eurostat losses 0.5-0.7 %; it would count the own oil twice). Per MWh refined, so
+  the own use follows PyPSA's endogenous refining (it refines the fossil oil of its whole
+  region). PATEX_PyPSA: `patex_pypsa/refinery.py`, bundle file `patex_refinery_{h}.csv`, CLI
+  `patex-pypsa refinery`, ledger check. Not yet run.
+
 - 2026-12-21 **Nuclear operation** (user; fork `b1b2be72`, T52): `nuclear_fleet` gets
   `availability_years`, `monthly_profile` and `must_run_share` (default off). `config.patex.yaml`:
   availability = PRIS mean 2015-2024 (France 0.685, was 2023's 0.622), monthly factors per country

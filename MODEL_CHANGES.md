@@ -48,9 +48,10 @@ levers of the run), the dataset.
 | CO2 intensity of `gas`, `oil`, `coal` | PatEx combustion factors (ind, tra, agr, bld) weighted by PatEx fossil use per horizon | PyPSA-Eur counts combustion CO2 with PatEx's factors; values are computed from PatEx, not written in the config |
 | Not passed: PatEx's inventory (CRF) calibration of combustion CO2 (T27) | — | its rates partly move emissions between sectors; PyPSA counts physical carbon; baseline consistency handled as a total (T11, fork `docs/energy.md`) |
 | `oil refining` CO2 per MWh of oil (row of `patex_co2_intensity_{h}.csv`, new, T26) | PatEx refinery emissions (before capture) / refinery output, all run countries | emissions-per-unit parameter from PatEx, like the fuel factors; replaces `industry.oil_refining_emissions` |
+| refinery balance `patex_refinery_{h}.csv` (new, T53; `patex-pypsa refinery` adds it to an existing bundle) | crude in, refinery output, own use by carrier after PatEx's fuel switches (sankey `consumption-energy-branch` → `refineries-fec`), refinery CO2 before capture; all run countries | own use per MWh refined on the refining link (`patex.refinery_own_use`), so it follows PyPSA's endogenous refining |
 
 Not passed (on purpose): power-sector outputs `elc_*` (compared afterwards), fuel origin
-(fossil/bio/syn), refinery throughput (only its CO2 per MWh), heating technologies; of the
+(fossil/bio/syn), refinery throughput (only its own use and CO2 per MWh), PatEx's flat refinery efficiency (T53), heating technologies; of the
 heat network losses only the rate is passed (PyPSA-Eur applies it to its own delivered heat).
 
 ## PyPSA-Eur (fork `IntSusEnergySystems/PyPSA-Eur-CANEU`, branch `develop`)
@@ -135,6 +136,7 @@ unchanged (upstream test objective within solver tolerance).
 | `build_industrial_energy_demand_per_node.py` | `methane feedstock`, `oil for industry` = 0 for fallback countries; error if the bundle has no `oil for industry` | the copied PyPSA-Eur values would double their gas and naphtha |
 | `prepare_sector_network.add_industry`, `patex.waste_to_energy` (true) with `plastics_eol_co2: false` and `industry.waste_to_energy: true` | HVC stores = PatEx waste-to-energy fuel per country (population split), emptied by waste CHPs only (must-burn, no `HVC to air`), CO2 at PatEx's factor; the rest of the naphtha carbon stays in products | PatEx / inventory / 1990-baseline convention (audit #2, 2026-11-16); the former setting dropped the waste-to-energy CO2 |
 | `build_patex_demands`, fallback countries | waste-to-energy = PatEx EU × the country's share of Eurostat non-renewable waste to power and heat | same rule as their industry |
+| `prepare_sector_network.add_patex_refinery_own_use` (new, `patex.refinery_own_use`, true in `config.patex.yaml`), rule `build_patex_refinery_key` (T53) | `oil refining` link: loses PatEx's own oil per MWh of crude, takes PatEx's gas, electricity and heat per MWh at the refinery nodes (Hotmaps refinery emissions, EU-wide key), emits the CO2 of the oil and gas it burns | the refinery gas, biomethane, e-gas, electricity and heat PatEx puts into refineries were missing (only their CO2, through `oil_refining_emissions`); PatEx's flat refinery loss not taken (Eurostat losses: 0.5-0.7 %) |
 | `config.patex.yaml`: `sector.dac: false` | no direct air capture | scenario choice (user, 2026-11-16); PatEx levers2 has some DAC by 2050 |
 | `rules/patex.smk` (`build_patex_report`) | HTML Sankey + PatEx indicators into `results/<run>/patex_report/` (not in `all`) | visual check of the PatEx side, as `build_times_sankey` in pypsa-wal |
 | `config/config.patex.yaml`, `config/test/config.patex.yaml` | run configs: `reduce_space_heat_exogenously: false`, machinery shares 0 / 1, plot colour | PatEx demand already includes renovation and machinery electrification |

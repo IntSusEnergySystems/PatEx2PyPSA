@@ -10,6 +10,19 @@ add, or move items to "Done" with the commit.
 
 ## Next
 
+- [ ] **T53 Refinery own use on the refining link** (user, 2026-12-21; fork `docs/energy.md`
+  "Refinery own use", `patex.refinery_own_use` true in `config.patex.yaml`): bundle file
+  `patex_refinery_{h}.csv` (added to `runs/S2-enhanced-downscale-nr` with `patex-pypsa refinery`),
+  rule `build_patex_refinery_key`, hook `add_patex_refinery_own_use`. Checked on the composed
+  2030 / 2040 networks of -imp-cc (ledger = bundle). Not yet run, not on Lemaitre4 (deploy fork,
+  PATEX_PyPSA and the bundle's new files). Open: (a) `downscale_bundle.py` (branch
+  `feature/eu-downscale`) does not copy `patex_refinery_{h}.csv` yet: add it, or rerun
+  `patex-pypsa refinery` after each downscale; (b) reports: `can_report_data.gas_use` and
+  pypsa2html only count links whose `bus0` is gas, so the refinery gas (a `bus3…` input) is
+  missing from the gas-by-sector chart: add it as "Energy sector and other transformation" when
+  the first run is there; check that pypsa2html and the plots handle a link with 93 ports;
+  (c) at the next run: log `patex.refinery_own_use:`, refining throughput, gas demand vs the
+  import caps (figures in FINDINGS 2026-12-21 "Refinery own use").
 - [ ] **T52 Nuclear operation** (user, 2026-12-21; fork `b1b2be72`, `docs/energy.md` "Operation in
   `config.patex.yaml`"): availability = PRIS mean 2015-2024, monthly profile
   (`data/nuclear_monthly_profile.csv`, `scripts/build_nuclear_monthly_profile.py`), must-run 0.5 of
