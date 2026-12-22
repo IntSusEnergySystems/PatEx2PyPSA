@@ -65,7 +65,11 @@ def split_ports(n: pypsa.Network, name: str) -> tuple[list[str], list[list[int]]
         if place not in main:
             main[largest] = main[largest] + ks
     places = list(main)
-    return places, [main[p] for p in places], (weight[places] / weight.sum()).to_numpy()
+    # fixed layout for the reports (ports are read by number): gas, electricity, the rest
+    role = {"gas": 0, "AC": 1}
+    order = [sorted(main[p], key=lambda k: (role.get(carrier[link[f"bus{k}"]], 2), k))
+             for p in places]
+    return places, order, (weight[places] / weight.sum()).to_numpy()
 
 
 def slim(n: pypsa.Network, name: str) -> int:
