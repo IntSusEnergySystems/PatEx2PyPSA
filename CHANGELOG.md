@@ -7,6 +7,15 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-22 **Reports of the -upd runs with refinery own use**: the refining link's ~93
+  ports make every solved network ~4x heavier in memory once loaded (dense flow table per port
+  number for all links). `scripts/slim_refinery_network.py` writes a report copy with one
+  refining link per node (port 3 gas, 4 electricity, 5 heat; same flows), used by the report
+  job (full networks kept in `networks_full/`); `build_network_costs.py` keeps one network in
+  memory. pypsa2html `can-climact`: refinery gas, electricity and heat into the oil refining
+  node, its gas carbon moved from the gas node to the oil node, crude supply net of these
+  inputs. -imp-cc-upd and -upd-wy2010 published as `reference-green_import_updated/` and
+  `reference-green_import_2010_updated/` (index page rows added).
 - 2026-12-21 **Runs on the current model** (user): overlays `...-ens-oil-sur-imp-cc-upd`,
   `-imp-cc-upd-{m20,m10,p10,p20}` and `-noimp-upd` redo the green-imports reference, the
   H2/NH3 import price sensitivity and the no-imports run with `config.patex.yaml` as it stands

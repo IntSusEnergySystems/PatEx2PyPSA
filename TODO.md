@@ -12,17 +12,19 @@ add, or move items to "Done" with the commit.
 
 - [ ] **T53 Refinery own use on the refining link** (user, 2026-12-21; fork `docs/energy.md`
   "Refinery own use", `patex.refinery_own_use` true in `config.patex.yaml`): bundle file
-  `patex_refinery_{h}.csv` (added to `runs/S2-enhanced-downscale-nr` with `patex-pypsa refinery`),
-  rule `build_patex_refinery_key`, hook `add_patex_refinery_own_use`. Checked on the composed
-  2030 / 2040 networks of -imp-cc (ledger = bundle). Not yet run, not on Lemaitre4 (deploy fork,
-  PATEX_PyPSA and the bundle's new files). Open: (a) `downscale_bundle.py` (branch
-  `feature/eu-downscale`) does not copy `patex_refinery_{h}.csv` yet: add it, or rerun
-  `patex-pypsa refinery` after each downscale; (b) reports: `can_report_data.gas_use` and
-  pypsa2html only count links whose `bus0` is gas, so the refinery gas (a `bus3…` input) is
-  missing from the gas-by-sector chart: add it as "Energy sector and other transformation" when
-  the first run is there; check that pypsa2html and the plots handle a link with 93 ports;
-  (c) at the next run: log `patex.refinery_own_use:`, refining throughput, gas demand vs the
-  import caps (figures in FINDINGS 2026-12-21 "Refinery own use").
+  `patex_refinery_{h}.csv`, rule `build_patex_refinery_key`, hook `add_patex_refinery_own_use`.
+  First runs 2026-12-21/22 (-upd set on Lemaitre4): log line present, solves optimal. Done:
+  CAN gas chart (refinery gas side input), pypsa2html (`can-climact` `b56eab2`, `7aa3ce1`:
+  gas / electricity / heat into `pet_pe`, gas carbon to the oil node). Open:
+  (a) **memory**: the one link with ~93 ports makes PyPSA build a dense flow table per port
+  number for every link when it loads a solved network (EU28 3h: 15.7 GB instead of 3.8 GB):
+  plots, `make_summary` and the next horizon's `compose_network` ran out of memory in the
+  solve jobs; reports use `scripts/slim_refinery_network.py` (one link per node, same flows).
+  Fix in the hook before the next batch, e.g. one refining link per refinery node tied to the
+  key by a constraint (user decision, option C of 2026-12-22);
+  (b) `downscale_bundle.py` (branch `feature/eu-downscale`) does not copy
+  `patex_refinery_{h}.csv` yet: add it, or rerun `patex-pypsa refinery` after each downscale;
+  (c) figures of the first runs to FINDINGS (refinery gas vs import caps).
 - [ ] **T52 Nuclear operation** (user, 2026-12-21; fork `b1b2be72`, `docs/energy.md` "Operation in
   `config.patex.yaml`"): availability = PRIS mean 2015-2024, monthly profile
   (`data/nuclear_monthly_profile.csv`, `scripts/build_nuclear_monthly_profile.py`), must-run 0.5 of
