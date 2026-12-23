@@ -506,6 +506,41 @@ def build(root, run, scenario, full_report):
                                                           ("Electricity", shares["electricity"]))
                                 for k, v in (("renewable", s.iloc[0]), ("clean (renewable + nuclear)", s.sum()))}).T
     shade(fig_res, 2)
+
+    # same electricity shares, trade booked at the exporter's mix (can_report_data.py)
+    traded = {k: pd.Series({h: model[h]["shares"][k]["electricity_traded"] for h in horizons})
+              for k in ("renewable", "clean")}
+    terms = {h: model[h]["shares"]["clean"]["terms"] for h in horizons}
+    shares_t = pd.DataFrame({"Renewable": traded["renewable"],
+                             "Nuclear (added for clean energy)": traded["clean"] - traded["renewable"]}).T
+    fig_trade = panels([("Electricity, trade at the exporter's mix", "%", shares_t, share_colours)], height=400)
+    fig_trade.update_traces(texttemplate="%{y:.0f} %", textposition="inside", insidetextanchor="middle",
+                            textangle=0, textfont={"color": "white"}, selector={"name": "Renewable"})
+    fig_trade.add_scatter(x=[str(h) for h in horizons], y=traded["clean"], mode="text", textposition="top center",
+                          text=[f"<b>{v:.0f} %</b>" for v in traded["clean"]], showlegend=False,
+                          hovertemplate="%{x}: %{y:,.1f} %<extra>Clean energy (total)</extra>")
+    largest_first(fig_trade).update_layout(barmode="stack")
+    fig_trade.update_yaxes(range=[0, 115])
+    partners = sorted({p for t in terms.values() for p in t["imports"]})
+    partner_names = {"NO": "Norway", "GB": "United Kingdom", "CH": "Switzerland"}
+    trade_table = pd.DataFrame({
+        "Renewable, trade at the exporter's mix (%)": traded["renewable"],
+        "Clean (renewable + nuclear), trade at the exporter's mix (%)": traded["clean"],
+        "Renewable, EU method as above (%)": res_elec[horizons],
+        "Clean, EU method as above (%)": shares["electricity"].sum()[horizons],
+        "EU exports (TWh/year)": pd.Series({h: sum(terms[h]["exports"].values()) for h in horizons}),
+        **{f"EU imports from {partner_names.get(p, p)} (TWh/year)":
+           pd.Series({h: terms[h]["imports"].get(p, 0.0) for h in horizons}) for p in partners},
+        "Renewable share of EU generation (%)": pd.Series(
+            {h: 100 * model[h]["shares"]["renewable"]["terms"]["production_share"] for h in horizons}),
+        **{f"Renewable share of generation, {partner_names.get(p, p)} (%)": pd.Series(
+            {h: 100 * model[h]["shares"]["renewable"]["terms"]["partner_share"][p] for h in horizons})
+           for p in partners},
+        "Clean share of EU generation (%)": pd.Series({h: 100 * terms[h]["production_share"] for h in horizons}),
+        **{f"Clean share of generation, {partner_names.get(p, p)} (%)": pd.Series(
+            {h: 100 * terms[h]["partner_share"][p] for h in horizons}) for p in partners}}).T
+    trade_gap = (pd.concat([traded["renewable"] - res_elec[horizons],
+                            traded["clean"] - shares["electricity"].sum()[horizons]])).abs().max()
     fig_mix = src.figures("key_figures", "key_figures_elec_mix")[0]
     fig_mix.update_layout(hovermode="x unified")
     finish(fig_mix, "TWh/year", 480)
@@ -534,6 +569,21 @@ def build(root, run, scenario, full_report):
                                                 "line": {"color": "white", "width": 2}},
                         hovertemplate="of which fossil: %{y:,.1f} bcm<extra></extra>")
 
+    setter = pd.DataFrame({h: model[h]["gas_price_setting"] for h in horizons})
+    price_set = pd.DataFrame({"Gas power plants (CCGT, OCGT)": setter.loc["share_plants"],
+                              "Gas CHP plants": setter.loc["share_chp"]}).T.astype(float)
+    fig_setter = stacked(price_set, {"Gas power plants (CCGT, OCGT)": "#e05b09", "Gas CHP plants": "#f2b48c"},
+                         "%", height=420, band=False)
+    fig_setter.update_traces(hovertemplate="%{fullData.name}: %{y:,.1f} %<extra></extra>", selector={"type": "bar"})
+    fig_setter.data[-1].text = [f"<b>{v:,.1f} %</b>" for v in price_set.sum()]
+    setter_table = pd.DataFrame({
+        "Electricity priced by gas plants (% of EU generation)": price_set.sum(),
+        "of which gas power plants (CCGT, OCGT) (%)": price_set.iloc[0],
+        "of which gas CHP plants (%)": price_set.iloc[1],
+        "Hours and zones priced by gas plants (% of zone-hours)": setter.loc["hours"].astype(float),
+        "Average price when gas sets it (EUR/MWh)": setter.loc["price_gas_set"].astype(float),
+        "Average price otherwise (EUR/MWh)": setter.loc["price_other"].astype(float),
+        "EU electricity generation (TWh/year)": setter.loc["generation_twh"].astype(float)}).T
     fig_suppliers = phaseout_chart(src, "gas", "bcm", bcm)
     available, used, demand = used_by_supplier(fig_suppliers, years)
     suppliers = supplier_table(available, used, demand)
@@ -672,9 +722,10 @@ def build(root, run, scenario, full_report):
             fig_nuc.add_bar(x=years, y=fleet_n.loc[name].round(2), name=name, marker_color=colour,
                             width=2.8, marker_line={"color": "white", "width": 1.5},
                             hovertemplate=f"{name}: %{{y:,.1f}} GW<extra></extra>")
-    fig_nuc.add_scatter(x=list(PINC), y=list(PINC.values()), mode="lines+markers",
+    fig_nuc.add_scatter(x=list(PINC), y=list(PINC.values()), mode="markers",
                         name="European Commission outlook (2025 and 2050)",
-                        line={"color": "#c0392b", "width": 2, "dash": "dot"}, marker={"size": 9},
+                        marker={"size": 13, "symbol": "diamond", "color": "#c0392b",
+                                "line": {"color": "white", "width": 1.5}},
                         hovertemplate="Commission outlook: %{y:,.0f} GW<extra></extra>")
     largest_first(fig_nuc).update_layout(barmode="stack")
     fig_nuc.update_xaxes(tickvals=[*years, 2050], ticktext=[
@@ -728,6 +779,21 @@ def build(root, run, scenario, full_report):
                    f"CO2 capture are not counted. {REF}: renewable shares from Eurostat (provisional); nuclear = gross "
                    "generation / gross final consumption, from Eurostat's 2024 balances and 2025 monthly electricity "
                    "data (total energy consumption: 2024)."),
+            figure("Share of renewable and clean electricity, with trade booked at the exporter's mix", fig_trade,
+                   "The electricity shares of the chart above, but the electricity the EU trades with Norway, the United "
+                   "Kingdom and Switzerland counts at the mix of the country that produced it. Renewable (or clean) "
+                   "electricity generated in the EU, minus its exports at the EU's yearly share of renewable (or clean) "
+                   "power in its generation, plus its imports at the yearly share of the country they come from, over "
+                   "the same denominator as the EU method (generation + imports − exports − electricity for hydrogen and "
+                   "e-fuels). Trade is counted as in the rest of the report: the EU's net exchange in each 3-hour step, so "
+                   "power crossing the EU within the same step is not trade; the net imports of a step are split between "
+                   "the countries sending power in that step. The shares are yearly averages: power exported in sunny or "
+                   f"windy hours is probably more renewable than the year's average. In {last} the EU exports "
+                   f"{num(trade_table.loc['EU exports (TWh/year)', last])} TWh and imports "
+                   f"{num(sum(terms[last]['imports'].values()))} TWh; both shares stay within {num(trade_gap, 1)} "
+                   f"point{'s' if round(trade_gap, 1) != 1 else ''} of the EU method. {REF} is not shown: it would need "
+                   "the trade of each partner by hour.",
+                   data_table(trade_table, "", 1)),
             figure("Installed solar and wind capacity against today's pace", fig_cap,
                    f"Dashed: average deployment needed from {REF} to {last}. Dotted: pace of {pace_years} "
                    "continued (net additions, Ember).", data_table(fleet / 1e3, "GW")),
@@ -762,6 +828,21 @@ def build(root, run, scenario, full_report):
                       "unit of oil refined); the model has no other energy-sector gas, nor gas in agriculture."
                       if gas.loc["Energy sector and other transformation", horizons].sum() > 0 else
                       "The model has no separate item for it, nor for gas in agriculture.")),
+            figure("Electricity whose price gas plants set", fig_setter,
+                   f"Share of the electricity generated in the EU in the 3-hour steps and bidding zones where a gas plant "
+                   f"sets the price: {num(price_set.sum()[horizons[0]], 1)} % in {horizons[0]}, "
+                   f"{num(price_set.sum()[last], 1)} % in {last}. A gas plant sets the price when it runs and its cost of "
+                   "producing one more MWh of electricity equals the price of its zone (within 0.5 EUR/MWh). That cost "
+                   "comes from the model's own prices: gas, CO2 and the plant's variable cost, divided by its efficiency; "
+                   "for CHP plants the value of the heat they also produce is deducted. A zone with no gas plant at the "
+                   "margin also counts when its price equals the cost of a gas plant at the margin elsewhere (no "
+                   "congestion between them). Each step and zone is weighted by the electricity generated there. In the "
+                   "other hours, renewables, storage, flexible demand (electrolysers, heat pumps, cars) or other plants "
+                   "set the price.",
+                   data_table(setter_table, "", 1),
+                   "The model's prices are those of a cost optimisation with perfect foresight: no bidding, start-up costs "
+                   "or scarcity mark-ups, every 3 hours. Gas plants include those burning biomethane or synthetic gas "
+                   f"blended in the grid. {REF} is not shown (no model result)."),
             figure("Gas: today's suppliers against future demand", fig_suppliers,
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "
@@ -843,7 +924,8 @@ def build(root, run, scenario, full_report):
          "this measure counts the heat of the reactors, and total primary energy falls as well.", [
             figure("Installed nuclear capacity and the Commission's outlook", fig_nuc,
                    f"The Commission expects 98 GW in 2025 and around 109 GW in 2050 (Nuclear Illustrative Programme, "
-                   f"2025); it gives no {last} value on its page, and the dotted line only joins the two points. This "
+                   f"2025); it gives no {last} value on its page, and its path between the two years is not known, so only "
+                   "the two points are shown. This "
                    "scenario keeps existing reactors and those under construction, with one 10-year extension, and "
                    "builds no others: it stays below the Commission's outlook and leaves out new reactors planned by "
                    "member states.", data_table(fleet_n, "GW", 1)),

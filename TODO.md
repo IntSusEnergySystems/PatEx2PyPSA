@@ -44,7 +44,9 @@ add, or move items to "Done" with the commit.
   profiles window (`scripts/can_report_profiles.py`, run it before `build_can_report.py`)
   2026-12-17, maybe for the 1h run later. Model documentation side page (`methodology.html` + PDF,
   `scripts/build_can_methodology.py ... --pdf`, after `build_can_report.py`) published 2026-12-17;
-  update its text when a fork `docs/<sector>.md` changes. To add:
+  update its text when a fork `docs/<sector>.md` changes. 2026-12-23: electricity shares with
+  trade at the exporter's mix, gas price-setting chart, Commission nuclear points (CHANGELOG);
+  minimum gas capacity chart not wanted for now (user). To add:
   new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
   flexibility (Elia reference vs High Flex, V2G). National nuclear plans: official sources
   still to read.

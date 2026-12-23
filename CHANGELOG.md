@@ -1305,6 +1305,38 @@ Not modified. Used as is (`patex run`, dataset `47.x.4` on S3).
 
 ## PATEX_PyPSA
 
+### 2026-12-23 — CAN page: electricity shares with trade at the exporter's mix, gas price setting, Commission nuclear points
+
+User, 2026-12-23. `build_can_report.py`:
+- Nuclear capacity chart: the Commission's 2025 and 2050 values are two markers, no line
+  (its path between them is not known; a straight line was misleading).
+- New chart after "Share of renewable energy ...": the electricity shares (renewable,
+  clean) with trade booked at the exporter's mix (option chosen by the user over removing
+  exports only): RES-E numerator minus EU exports times the EU's yearly renewable (clean)
+  share of gross generation, plus imports times each partner's (NO, GB, CH) yearly share,
+  over the unchanged RES-E denominator. Trade as pypsa2html counts it (net exchange per
+  snapshot, each branch at the EU's end): gross line flows double-count transit
+  (NO -> EU -> GB). Methodology note under the chart; 2025 not shown.
+- New chart in the gas section, "Electricity whose price gas plants set": share of EU
+  generation in zone-snapshots where a gas plant (CCGT/OCGT, CHP apart) sets the price.
+  A running plant (> 1 % of p_nom) is marginal when its cost from the duals
+  ((marginal_cost + gas price - eff2 * CO2 price [- heat value for CHP]) / efficiency)
+  equals its zone price within 0.5 EUR/MWh; a zone counts when its price equals the cost
+  of a marginal gas plant (own zone or coupled). Price matching rather than "partly
+  loaded" because the solves use barrier without crossover; partly loaded plants match
+  their zone price to < 0.01 EUR/MWh (checked on -upd 2030). Weights: generation per zone
+  (generators and hydro on AC / LV buses, links from non-electric buses; no storage, no trade).
+- The proposed "minimum gas capacity" chart (installed minus unused per zone) is not made
+  (user: does not reflect enough what could be done).
+
+`can_report_data.py`: `electricity_trade`, `zonal_generation`, `gas_price_setting`;
+`clean_shares` adds `electricity_traded` and its terms, and checks the EU trade against
+the report's (1 TWh / 1 %); `--only shares,gas_price_setting` updates an existing JSON
+without `statistics_2025.csv`. pypsa2html (`can-climact`): `renewable_share` also returns
+RES-E, its denominator, the production share and the electricity trade (test added).
+Rebuilt and checked locally for the six online CAN pages (old pages in
+`results/<run>/can_report_before_2026-12-23/`).
+
 ### 2026-12-21 — CAN page: imports above the 2025 level in the supplier charts
 
 `build_can_report.py`: where a run's EU fossil gas or oil demand is above every supplier held at

@@ -4,9 +4,12 @@ Reads the solved networks of one run and the 2025 statistics, and writes
 ``results/<run>/can_report_data.json`` for ``build_can_report.py``: gas demand by
 sector, gas supply by origin (EU and all modelled countries), use of the storages, EV
 smart charging, flexible hydrogen and ammonia production, nuclear, "clean energy" share
-(renewables + nuclear; needs ``results/<run>/pypsa2html.yaml``).
+(renewables + nuclear; needs ``results/<run>/pypsa2html.yaml``), the same shares with
+electricity trade booked at the exporter's mix, and the share of electricity whose
+price gas plants set.
 
     PYTHONPATH=../pypsa2html/src python ../PATEX2PYPSA/PATEX_PyPSA/scripts/can_report_data.py . <run>
+    ... can_report_data.py . <run> --only shares,gas_price_setting   # update an existing file
 
 Run from the PyPSA-Eur fork with its pixi environment (post-processing only: no solve).
 All energies in TWh/a (lower heating value), powers in GW, prices in EUR/MWh.
@@ -229,20 +232,140 @@ def nuclear(n, eu, w):
             "heat_twh": float(series(n, "Link", "p0", links.index).mul(w, axis=0).sum().sum()) / 1e6}
 
 
-def clean_shares(root, run):
-    """Renewable share (SHARES method) and the same with nuclear counted, EU [%]."""
+def electricity_trade(n, eu, w):
+    """EU electricity trade [TWh/a] with each other modelled country, as pypsa2html counts
+    it (``indicators._measured_electricity_trade``): in each snapshot the EU's net
+    exchange over lines and DC links; its positive part is imports, split between the
+    partners sending power in that snapshot in proportion to their inflow, its negative
+    part exports (electricity in transit in the same snapshot is not trade)."""
+    ac = n.buses.carrier == "AC"
+    country = n.buses.country
+    links = n.links[(n.links.carrier == "DC") & n.links.bus0.map(ac).fillna(False).astype(bool)
+                    & n.links.bus1.map(ac).fillna(False).astype(bool)]
+    inflow = {}  # partner -> MW into the EU per snapshot, at the EU's end (losses outside)
+    for table, dyn in ((n.lines, n.lines_t), (links, n.links_t)):
+        for name, row in table.iterrows():
+            a, b = country[row.bus0] in eu, country[row.bus1] in eu
+            if a == b or name not in dyn.p0:
+                continue
+            partner = country[row.bus1] if a else country[row.bus0]
+            into = -dyn.p0[name] if a else -dyn.p1[name]
+            inflow[partner] = inflow.get(partner, 0.0) + into
+    into = pd.DataFrame(inflow)
+    net = into.sum(axis=1)
+    sending = into.clip(lower=0)
+    split = sending.div(sending.sum(axis=1).where(lambda x: x > 0), axis=0).fillna(0.0)
+    imports = split.mul(net.clip(lower=0), axis=0).mul(w, axis=0).sum() / 1e6
+    return {"exports": {"all": float((-net).clip(lower=0).mul(w).sum() / 1e6)},
+            "imports": imports.astype(float).to_dict()}
+
+
+#: gas-fired power plants (link carriers); CHP: electricity cost net of its heat value
+GAS_PLANTS = {"CCGT": "plant", "OCGT": "plant", "CCGT CC": "plant", "OCGT CC": "plant",
+              "urban central gas CHP": "chp", "urban central gas CHP CC": "chp"}
+#: buses whose energy is not generation when it flows into the power grid
+NOT_GENERATION_BUSES = {"AC", "low voltage", "battery", "home battery", "EV battery"}
+
+
+def zonal_generation(n, w):
+    """Electricity generation [MWh per snapshot] by zone (AC bus location): generators
+    and hydro reservoirs on the AC and low-voltage buses, and every link that feeds them
+    from a non-electric bus (power plants, CHP, fuel cells); no storage discharge, no
+    trade."""
+    carrier, loc = n.buses.carrier, n.buses.location
+    elec = carrier.isin(["AC", "low voltage"])
+    gens = n.generators[n.generators.bus.map(elec)]
+    parts = [n.generators_t.p[gens.index].T.groupby(gens.bus.map(loc)).sum().T]
+    hydro = n.storage_units[(n.storage_units.carrier == "hydro") & n.storage_units.bus.map(elec)]
+    if not hydro.empty:
+        parts.append(n.storage_units_t.p[hydro.index].clip(lower=0).T.groupby(hydro.bus.map(loc)).sum().T)
+    links = n.links[n.links.bus1.map(elec).fillna(False).astype(bool)
+                    & ~n.links.bus0.map(carrier).isin(NOT_GENERATION_BUSES)]
+    parts.append((-n.links_t.p1[links.index]).clip(lower=0).T.groupby(links.bus1.map(loc)).sum().T)
+    return pd.concat(parts, axis=1).T.groupby(level=0).sum().T
+
+
+def gas_price_setting(n, eu, w, tol=0.5):
+    """Share of the EU's electricity generation produced in zone-hours whose price a gas
+    plant sets [%]: a running gas plant (above 1 % of its capacity) is marginal when its
+    cost of running, from the solution's prices (gas bus, CO2, heat for CHP, variable
+    cost) per MWh of electricity, equals its zone's price within ``tol`` EUR/MWh; a zone
+    takes its price from gas when its price equals the cost of a marginal gas plant (its
+    own or one in a zone it is coupled with)."""
+    mp = n.buses_t.marginal_price
+    plants = n.links[n.links.carrier.isin(GAS_PLANTS) & (n.links.p_nom_opt > 1)]
+    if plants.empty:
+        return {"share": 0.0, "share_plants": 0.0, "share_chp": 0.0, "hours": 0.0}
+    cost = plants.marginal_cost + mp[plants.bus0].set_axis(plants.index, axis=1)
+    for k in ("2", "3", "4"):
+        for bus in plants[f"bus{k}"].dropna().unique():
+            if not bus or bus not in mp:
+                continue
+            rows = plants.index[plants[f"bus{k}"] == bus]
+            cost[rows] = cost[rows].sub(mp[bus].values[:, None] * plants.loc[rows, f"efficiency{k}"].values)
+    cost = cost / plants.efficiency
+    own = mp[plants.bus1].set_axis(plants.index, axis=1)
+    running = n.links_t.p0[plants.index].gt(0.01 * plants.p_nom_opt)
+    marginal = running & (own - cost).abs().le(tol)
+    zones = [b for b in n.buses.index[n.buses.carrier == "AC"] if n.buses.country[b] in eu]
+    gen = zonal_generation(n, w).reindex(columns=zones, fill_value=0.0).mul(w, axis=0)
+    price = mp[zones]
+    kind = plants.carrier.map(GAS_PLANTS)
+    sets = {k: pd.DataFrame(False, index=price.index, columns=zones) for k in ("plant", "chp")}
+    for t in price.index:
+        m = marginal.loc[t]
+        for k in sets:
+            c = cost.loc[t, m & (kind == k)].to_numpy()
+            if c.size:
+                sets[k].loc[t] = (np.abs(price.loc[t].to_numpy()[:, None] - c[None, :]) <= tol).any(axis=1)
+    by_gas = sets["plant"] | sets["chp"]
+    total = float(gen.sum().sum())
+    pct = lambda mask: 100 * float(gen.where(mask, 0.0).sum().sum()) / total  # noqa: E731
+    country = pd.Series([n.buses.country[z] for z in zones], index=zones)
+    by_country = (gen.where(by_gas, 0.0).sum().groupby(country).sum() / gen.sum().groupby(country).sum() * 100)
+    weighted = lambda mask: float((price * gen).where(mask, 0.0).sum().sum() / gen.where(mask, 0.0).sum().sum())  # noqa: E731
+    return {
+        "share": pct(by_gas), "share_plants": pct(sets["plant"]),
+        "share_chp": pct(sets["chp"] & ~sets["plant"]),
+        "hours": 100 * float(by_gas.mul(w, axis=0).sum().sum() / (w.sum() * len(zones))),
+        "price_gas_set": weighted(by_gas), "price_other": weighted(~by_gas),
+        "generation_twh": total / 1e6, "tolerance": tol,
+        "by_country": by_country.round(2).to_dict()}
+
+
+def clean_shares(root, run, trade):
+    """Renewable share (SHARES method) and the same with nuclear counted, EU [%];
+    ``electricity_traded``: the electricity share with trade booked at the exporter's
+    mix (``trade``: ``electricity_trade`` per horizon): the EU's renewable (or clean)
+    generation, minus its exports at the EU's yearly production share, plus its imports
+    at each partner's yearly production share, over the same denominator as RES-E."""
     from pypsa2html.config import load_config
     from pypsa2html.context import build_context
     from pypsa2html.res_share import renewable_share
 
     config = load_config(root / "results" / run / "pypsa2html.yaml", {"root": str(root.resolve())})
     ctx = build_context(config)
+    partners = sorted({p for t in trade.values() for p in t["imports"]})
     out = {}
     for name, nuclear_counts in (("renewable", False), ("clean", True)):
         table = renewable_share(ctx, "EU", nuclear=nuclear_counts)
+        mix = {p: renewable_share(ctx, p, nuclear=nuclear_counts)["production share"] for p in partners}
         for year, row in table.iterrows():
-            out.setdefault(str(int(year)), {})[name] = {
-                "final": float(row["overall"]), "electricity": float(row["electricity"])}
+            h = str(int(year))
+            exports, imports = trade[h]["exports"], trade[h]["imports"]
+            for key, model, report in (("exports", sum(exports.values()), row["electricity exports"]),
+                                       ("imports", sum(imports.values()), row["electricity imports"])):
+                if abs(model - report) > max(1.0, 0.01 * report):
+                    raise ValueError(f"{h}: EU electricity {key} {model:.1f} TWh, report {report:.1f}")
+            share = {p: float(mix[p][year]) for p in partners}
+            numerator = (row["RES-E"] - sum(exports.values()) * row["production share"]
+                         + sum(v * share[p] for p, v in imports.items()))
+            out.setdefault(h, {})[name] = {
+                "final": float(row["overall"]), "electricity": float(row["electricity"]),
+                "electricity_traded": float(100 * numerator / row["electricity denominator"]),
+                "terms": {"res_e": float(row["RES-E"]), "denominator": float(row["electricity denominator"]),
+                          "production_share": float(row["production share"]),
+                          "exports": exports, "imports": imports, "partner_share": share}}
     return out
 
 
@@ -357,19 +480,34 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("pypsa_eur", type=Path)
     p.add_argument("run")
+    p.add_argument("--only", help="comma-separated keys to recompute in an existing file: "
+                   "shares, gas_price_setting")
     a = p.parse_args()
     results = a.pypsa_eur / "results" / a.run
-    out = {"run": a.run, "horizons": {}}
-    table = pd.read_csv(results / "statistics_2025.csv")
-    available = table[(table.node == "EU") & (table.table == GAS_AVAILABLE)].set_index("row").value
-    if available.empty:
-        raise ValueError("no EU gas production rows: build_statistics_2025.py --phaseout-only")
+    only = set(a.only.split(",")) if a.only else None
+    if only and not only <= {"shares", "gas_price_setting"}:
+        raise SystemExit(f"--only: unknown keys {only - {'shares', 'gas_price_setting'}}")
+    target = results / "can_report_data.json"
+    out = json.loads(target.read_text()) if only else {"run": a.run, "horizons": {}}
+    if out["run"] != a.run:
+        raise SystemExit("can_report_data.json belongs to another run")
+    trade = {}
+    if not only:
+        table = pd.read_csv(results / "statistics_2025.csv")
+        available = table[(table.node == "EU") & (table.table == GAS_AVAILABLE)].set_index("row").value
+        if available.empty:
+            raise ValueError("no EU gas production rows: build_statistics_2025.py --phaseout-only")
     files = {int(f.stem.split("_")[1]): f for f in (results / "networks").glob("solved_????.nc")}
     for horizon, file in sorted(files.items()):
         n = pypsa.Network(file)
         w = n.snapshot_weightings.generators
         countries = set(n.buses.country[n.buses.carrier == "AC"]) - {""}
         eu = countries & EU27
+        trade[str(horizon)] = electricity_trade(n, eu, w)
+        if only:
+            if "gas_price_setting" in only:
+                out["horizons"][str(horizon)]["gas_price_setting"] = gas_price_setting(n, eu, w)
+            continue
         balance = SupplyBalance(n, eu_gas=eu_gas_available(available, horizon))
         table = balance.self_sufficiency()
         world = balance.import_vectors().loc["EU", "imports from outside the model"]
@@ -390,17 +528,21 @@ def main():
                 "H2", "NH3", "synthetic gas", "synthetic oil", "methanol")},
             "storage": storage(n, eu, w), "ev": smart_charging(n, eu, w, horizon, price),
             "flexible_industry": flexible_industry(n, eu, w, price),
-            "nuclear": nuclear(n, eu, w),
+            "nuclear": nuclear(n, eu, w), "gas_price_setting": gas_price_setting(n, eu, w),
             "primary": sum(s * fuel("EU", "primary", m) for s, m in (
                 (1, "domestic"), (1, "imports"), (-1, "exports"))),
         }
         print(horizon, "gas", round(float(gas.sum()), 1))
-    for horizon, shares in clean_shares(a.pypsa_eur, a.run).items():
-        out["horizons"][horizon]["shares"] = shares
+    if not only or "shares" in only:
+        for horizon, shares in clean_shares(a.pypsa_eur, a.run, trade).items():
+            out["horizons"][horizon]["shares"] = shares
+    if only:
+        target.write_text(json.dumps(out, indent=1))
+        print("updated", ", ".join(sorted(only)), "in", target)
+        return
     out["countries"] = sorted(eu)
     out["modelled"] = sorted(countries)
     out["statistics"] = statistics(a.pypsa_eur, a.run, eu)
-    target = results / "can_report_data.json"
     target.write_text(json.dumps(out, indent=1))
     print("wrote", target)
 
