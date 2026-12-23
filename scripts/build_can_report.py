@@ -507,40 +507,6 @@ def build(root, run, scenario, full_report):
                                 for k, v in (("renewable", s.iloc[0]), ("clean (renewable + nuclear)", s.sum()))}).T
     shade(fig_res, 2)
 
-    # same electricity shares, trade booked at the exporter's mix (can_report_data.py)
-    traded = {k: pd.Series({h: model[h]["shares"][k]["electricity_traded"] for h in horizons})
-              for k in ("renewable", "clean")}
-    terms = {h: model[h]["shares"]["clean"]["terms"] for h in horizons}
-    shares_t = pd.DataFrame({"Renewable": traded["renewable"],
-                             "Nuclear (added for clean energy)": traded["clean"] - traded["renewable"]}).T
-    fig_trade = panels([("Electricity, trade at the exporter's mix", "%", shares_t, share_colours)], height=400)
-    fig_trade.update_traces(texttemplate="%{y:.0f} %", textposition="inside", insidetextanchor="middle",
-                            textangle=0, textfont={"color": "white"}, selector={"name": "Renewable"})
-    fig_trade.add_scatter(x=[str(h) for h in horizons], y=traded["clean"], mode="text", textposition="top center",
-                          text=[f"<b>{v:.0f} %</b>" for v in traded["clean"]], showlegend=False,
-                          hovertemplate="%{x}: %{y:,.1f} %<extra>Clean energy (total)</extra>")
-    largest_first(fig_trade).update_layout(barmode="stack")
-    fig_trade.update_yaxes(range=[0, 115])
-    partners = sorted({p for t in terms.values() for p in t["imports"]})
-    partner_names = {"NO": "Norway", "GB": "United Kingdom", "CH": "Switzerland"}
-    trade_table = pd.DataFrame({
-        "Renewable, trade at the exporter's mix (%)": traded["renewable"],
-        "Clean (renewable + nuclear), trade at the exporter's mix (%)": traded["clean"],
-        "Renewable, EU method as above (%)": res_elec[horizons],
-        "Clean, EU method as above (%)": shares["electricity"].sum()[horizons],
-        "EU exports (TWh/year)": pd.Series({h: sum(terms[h]["exports"].values()) for h in horizons}),
-        **{f"EU imports from {partner_names.get(p, p)} (TWh/year)":
-           pd.Series({h: terms[h]["imports"].get(p, 0.0) for h in horizons}) for p in partners},
-        "Renewable share of EU generation (%)": pd.Series(
-            {h: 100 * model[h]["shares"]["renewable"]["terms"]["production_share"] for h in horizons}),
-        **{f"Renewable share of generation, {partner_names.get(p, p)} (%)": pd.Series(
-            {h: 100 * model[h]["shares"]["renewable"]["terms"]["partner_share"][p] for h in horizons})
-           for p in partners},
-        "Clean share of EU generation (%)": pd.Series({h: 100 * terms[h]["production_share"] for h in horizons}),
-        **{f"Clean share of generation, {partner_names.get(p, p)} (%)": pd.Series(
-            {h: 100 * terms[h]["partner_share"][p] for h in horizons}) for p in partners}}).T
-    trade_gap = (pd.concat([traded["renewable"] - res_elec[horizons],
-                            traded["clean"] - shares["electricity"].sum()[horizons]])).abs().max()
     fig_mix = src.figures("key_figures", "key_figures_elec_mix")[0]
     fig_mix.update_layout(hovermode="x unified")
     finish(fig_mix, "TWh/year", 480)
@@ -779,21 +745,6 @@ def build(root, run, scenario, full_report):
                    f"CO2 capture are not counted. {REF}: renewable shares from Eurostat (provisional); nuclear = gross "
                    "generation / gross final consumption, from Eurostat's 2024 balances and 2025 monthly electricity "
                    "data (total energy consumption: 2024)."),
-            figure("Share of renewable and clean electricity, with trade booked at the exporter's mix", fig_trade,
-                   "The electricity shares of the chart above, but the electricity the EU trades with Norway, the United "
-                   "Kingdom and Switzerland counts at the mix of the country that produced it. Renewable (or clean) "
-                   "electricity generated in the EU, minus its exports at the EU's yearly share of renewable (or clean) "
-                   "power in its generation, plus its imports at the yearly share of the country they come from, over "
-                   "the same denominator as the EU method (generation + imports − exports − electricity for hydrogen and "
-                   "e-fuels). Trade is counted as in the rest of the report: the EU's net exchange in each 3-hour step, so "
-                   "power crossing the EU within the same step is not trade; the net imports of a step are split between "
-                   "the countries sending power in that step. The shares are yearly averages: power exported in sunny or "
-                   f"windy hours is probably more renewable than the year's average. In {last} the EU exports "
-                   f"{num(trade_table.loc['EU exports (TWh/year)', last])} TWh and imports "
-                   f"{num(sum(terms[last]['imports'].values()))} TWh; both shares stay within {num(trade_gap, 1)} "
-                   f"point{'s' if round(trade_gap, 1) != 1 else ''} of the EU method. {REF} is not shown: it would need "
-                   "the trade of each partner by hour.",
-                   data_table(trade_table, "", 1)),
             figure("Installed solar and wind capacity against today's pace", fig_cap,
                    f"Dashed: average deployment needed from {REF} to {last}. Dotted: pace of {pace_years} "
                    "continued (net additions, Ember).", data_table(fleet / 1e3, "GW")),

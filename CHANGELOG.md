@@ -1305,7 +1305,7 @@ Not modified. Used as is (`patex run`, dataset `47.x.4` on S3).
 
 ## PATEX_PyPSA
 
-### 2026-12-23 — CAN page: electricity shares with trade at the exporter's mix, gas price setting, Commission nuclear points
+### 2026-12-23 — CAN page: gas price setting, Commission nuclear points (trade-adjusted share added, then dropped)
 
 User, 2026-12-23. `build_can_report.py`:
 - Nuclear capacity chart: the Commission's 2025 and 2050 values are two markers, no line
@@ -1336,6 +1336,11 @@ without `statistics_2025.csv`. pypsa2html (`can-climact`): `renewable_share` als
 RES-E, its denominator, the production share and the electricity trade (test added).
 Rebuilt and checked locally for the six online CAN pages (old pages in
 `results/<run>/can_report_before_2026-12-23/`).
+
+Same day, user: the trade-adjusted share chart is removed again (the shares moved by at most
+~1.3 points; clean electricity is ~100 % in 2040 because fossil-fired output is ~0.3 % of
+consumption, FINDINGS). `electricity_trade` and `electricity_traded` removed, pypsa2html
+commit reverted; pages rebuilt and republished. Figures kept in FINDINGS.
 
 ### 2026-12-21 — CAN page: imports above the 2025 level in the supplier charts
 
