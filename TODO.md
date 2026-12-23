@@ -32,7 +32,10 @@ add, or move items to "Done" with the commit.
   the profile CSV is tracked, the raw data in `data/nuclear_availability/` are not needed there).
   Checked on the -upd runs (2026-12-23): log present, FR annual availability 0.685 in the solved
   networks, French modulation 2040 about 37 TWh (was 11; floor reached in 20 % of the steps);
-  break-even map recomputed with `--rules current` (private notes, `map_upd/`, not published). Open: the three load-following
+  break-even map recomputed with `--rules current`, online since 2026-12-23. Dynamics (2040):
+  ~1 floor/ceiling change per day, floor only below the variable cost; within published French limits
+  (30 % min power, 5 %/min) except that the whole fleet reaches the floor together (no end-of-cycle
+  restriction, no shutdown option, no wear cost): possible refinement, Julien to decide. Open: the three load-following
   sources (EDF 2026 study, EUR Vol. 2 §2.9, Spain 2025) were seen only via summaries.
 - [ ] **T51 Modern report** (user, 2026-12-17; pypsa2html `modern`, `docs/MODERN_REPORT.md`):
   test report of -imp-cc 3h in `results/<-imp-cc run>/report_modern/`, published 2026-12-17 as
