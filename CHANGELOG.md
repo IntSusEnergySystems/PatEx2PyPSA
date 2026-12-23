@@ -7,6 +7,15 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-23 **Heat pumps sized below the peak, tank charging (T44b)** (fork `be8c8ffa`,
+  `34a45337`; user): `patex.heat_pump_sizing` (output ≤ p_nom × min(1, bus heat load /
+  (s × peak)), s = 0.6 in `config.patex.yaml`, provisional) and `patex.heat_pump_tank_charging`
+  (the bound applies to heat-pump output minus decentral water tank charging, constraint
+  `Link-heat_pump_profile-<bus>`). Why: with the profile at s = 1 a heat pump had ~2,400
+  full-load hours, so resistive heaters beat heat pumps until 2040 and buildings' final
+  energy stayed flat 2030-2035; s = 0.6 covers ~95 % of the heat at ~3,800 h (bivalent
+  parallel). Runs: 3h `-imp-cc-upd-hps` (Lemaitre4), 1h `-upd-hps`, `-upd-wy2010-hps` (nic5,
+  replacing the 1h -upd launches). Fork `docs/buildings.md`.
 - 2026-12-23 **Checks of the -upd runs** (no code change): all 21 solves (7 runs x 3 horizons)
   with bus balances closed (max residual 0.009 MW), bounds respected, no load shedding, CO2 cap
   binding, refinery own use as dispatched equal to the bundle key, ledgers equal to -imp-cc's

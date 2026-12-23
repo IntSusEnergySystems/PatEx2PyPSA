@@ -159,6 +159,18 @@ add, or move items to "Done" with the commit.
   the ground-PV per node (fork branch `feature/ground-pv-atlite-2`), into the fork's
   `data/` + README and a copy on Lemaitre4; links that worked before and fallbacks in
   `private_notes/ground_pv_atlite/STATUS.md`. Through a Haiku subagent.
+- [ ] **T44b Heat pumps sized below the peak, tank charging** (user, 2026-12-23): fork
+  `be8c8ffa` `patex.heat_pump_sizing` 0.6 + `heat_pump_tank_charging` (in
+  `config.patex.yaml`): output ≤ p_nom × min(1, L / (0.6 × peak)); bound on output minus
+  decentral water tank charging. Runs launched 2026-12-23: 3h `-imp-cc-upd-hps` Lemaitre4
+  (prep 8439735, solve 8439736); 1h `-upd-hps` / `-upd-wy2010-hps` nic5 (11545398-403;
+  the 1h -upd solves were cancelled before starting). Check: log lines
+  `patex.heat_pump_profile:` (sizing 0.6), `patex.heat_pump_tank_charging:` (heat buses,
+  chargers); new heat-pump GW and heat vs -upd (2030/2035) and vs the PatEx cap; resistive
+  heat; tank use; winter peak load; buildings final energy on the CAN page. Open: s = 0.6
+  provisional (no standard found: VDI 4645, MCS MIS 3005-D, Fraunhofer WP-QS im Bestand
+  2024 to obtain); heat-pump capital cost from the 2018 DEA catalogue (1,135 EUR/kW in
+  2030, DEA 2025 edition ~1,590), not changed; COP (model 2.4-2.6 seasonal) vs field.
 - [ ] **T44 Decentral heat pumps** (user, 2026-12-03, `comments_report` "too many heat
   pumps in 2030"): implemented on fork `develop` `a4eadcf8`, **not yet run** (fork
   `docs/buildings.md`): `patex.heat_pump_cap` (per PatEx country, decentral heat-pump heat
