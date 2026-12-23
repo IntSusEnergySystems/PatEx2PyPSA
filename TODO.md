@@ -30,9 +30,9 @@ add, or move items to "Done" with the commit.
   (`data/nuclear_monthly_profile.csv`, `scripts/build_nuclear_monthly_profile.py`), must-run 0.5 of
   the available capacity, existing and new reactors. Not yet run, not on Lemaitre4 (deploy the fork;
   the profile CSV is tracked, the raw data in `data/nuclear_availability/` are not needed there).
-  Check at the next run: log `Nuclear fleet <h> availability` (FR annual 0.685, lowest month 0.598,
-  highest 0.844), French modulation vs the 11 TWh of -imp-cc 2040. Then recompute the break-even
-  map with `breakeven_zones.py ... --rules current` on the new prices. Open: the three load-following
+  Checked on the -upd runs (2026-12-23): log present, FR annual availability 0.685 in the solved
+  networks, French modulation 2040 about 37 TWh (was 11; floor reached in 20 % of the steps);
+  break-even map recomputed with `--rules current` (private notes, `map_upd/`, not published). Open: the three load-following
   sources (EDF 2026 study, EUR Vol. 2 §2.9, Spain 2025) were seen only via summaries.
 - [ ] **T51 Modern report** (user, 2026-12-17; pypsa2html `modern`, `docs/MODERN_REPORT.md`):
   test report of -imp-cc 3h in `results/<-imp-cc run>/report_modern/`, published 2026-12-17 as

@@ -7,6 +7,12 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-23 **Checks of the -upd runs** (no code change): all 21 solves (7 runs x 3 horizons)
+  with bus balances closed (max residual 0.009 MW), bounds respected, no load shedding, CO2 cap
+  binding, refinery own use as dispatched equal to the bundle key, ledgers equal to -imp-cc's
+  except the T50 gas limits and the new refinery block. Barrier objectives inflated in five solves
+  by the unbounded pool tie-break variables (cost rebuilt from the network = the dual bound within
+  0.6 %): compare costs on the rebuilt value. T52 nuclear availability checked.
 - 2026-12-22 **Reports of the -upd runs with refinery own use**: the refining link's ~93
   ports make every solved network ~4x heavier in memory once loaded (dense flow table per port
   number for all links). `scripts/slim_refinery_network.py` writes a report copy with one
