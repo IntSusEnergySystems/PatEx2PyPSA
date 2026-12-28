@@ -16,12 +16,11 @@ add, or move items to "Done" with the commit.
   First runs 2026-12-21/22 (-upd set on Lemaitre4): log line present, solves optimal. Done:
   CAN gas chart (refinery gas side input), pypsa2html (`can-climact` `b56eab2`, `7aa3ce1`:
   gas / electricity / heat into `pet_pe`, gas carbon to the oil node). Open:
-  (a) **memory**: the one link with ~93 ports makes PyPSA build a dense flow table per port
-  number for every link when it loads a solved network (EU28 3h: 15.7 GB instead of 3.8 GB):
-  plots, `make_summary` and the next horizon's `compose_network` ran out of memory in the
-  solve jobs; reports use `scripts/slim_refinery_network.py` (one link per node, same flows).
-  Fix in the hook before the next batch, e.g. one refining link per refinery node tied to the
-  key by a constraint (user decision, option C of 2026-12-22);
+  (a) ~~one link with ~93 ports~~ **done 2026-12-28** (fork, `scripts/_refinery.py`): one
+  `EU oil refining <node>` link per node, capacities tied to the key (option C of 12-22). The
+  93-port link was also why both 1h -hps solves failed (dense barrier factor, coefficients
+  2e-6). Networks of the old layout still need `slim_refinery_network.py` for reports; check
+  memory of plots / make_summary on the first new run;
   (b) `downscale_bundle.py` (branch `feature/eu-downscale`) does not copy
   `patex_refinery_{h}.csv` yet: add it, or rerun `patex-pypsa refinery` after each downscale;
   (c) figures of the first runs to FINDINGS (refinery gas vs import caps).

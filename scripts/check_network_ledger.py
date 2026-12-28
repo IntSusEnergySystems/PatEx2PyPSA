@@ -538,20 +538,29 @@ for carrier, links in fuel_links.items():
         if len(eff) and carrier in co2:
             print(f"  {carrier:12s} {link:20s} {eff.mean():.6f} {co2[carrier]:.6f}")
 
-# refinery own use on the refining link (patex.refinery_own_use)
+# refinery own use on the refining links (patex.refinery_own_use): one link per refinery
+# node, capacities tied to the key (global constraints ``refinery_key``), or one EU link
+# with a port per node (networks before 2026-12-28)
 refinery_file = inputs / f"patex_refinery_{args.horizon}.csv"
 ref = n.links[n.links.carrier == "oil refining"]
-if refinery_file.exists() and len(ref) == 1 and "bus3" in n.links and ref.iloc[0]["bus3"]:
+key_glc = n.global_constraints[n.global_constraints.type == "refinery_key"]
+if refinery_file.exists() and "bus3" in n.links and (ref["bus3"] != "").any():
     from patex_pypsa.refinery import refinery_intensities
 
     want = refinery_intensities(pd.read_csv(refinery_file, index_col=0)["value"])
-    link = ref.iloc[0]
+    if len(key_glc):
+        share = pd.Series(key_glc.constant.values, index=key_glc.carrier_attribute.values)
+    else:
+        share = pd.Series(1.0, index=ref.index)
+    ref = ref.loc[share.index]
     k = [c[3:] for c in n.links.columns if c.startswith("bus") and c[3:].isdigit() and int(c[3:]) > 2]
-    ports = pd.Series({link[f"bus{i}"]: -link[f"efficiency{i}"] for i in k if link[f"bus{i}"]})
-    carrier_of = ports.index.map(n.buses.carrier)
-    got = ports.groupby(carrier_of).sum()
+    ports = pd.concat([
+        pd.Series({link[f"bus{i}"]: -link[f"efficiency{i}"] * share[name] for i in k if link[f"bus{i}"]})
+        for name, link in ref.iterrows()
+    ])
+    got = ports.groupby(ports.index.map(n.buses.carrier)).sum()
     got = pd.Series({
-        "own oil": 1 - link.efficiency,
+        "own oil": 1 - (ref.efficiency * share).sum(),
         "gas": got.filter(like="gas").sum(),
         "electricity": got.get("AC", 0.0),
         "heat": got.filter(like="heat").sum(),
@@ -560,4 +569,14 @@ if refinery_file.exists() and len(ref) == 1 and "bus3" in n.links and ref.iloc[0
     print("\nRefinery own use per MWh of crude: item, network, PatEx")
     for item in got.index:
         print(f"  {item:12s} {got[item]:.6f} {want[item]:.6f}")
-    print(f"  {'CO2 [t]':12s} {link.efficiency2:.6f} {expected_co2:.6f}  ({len(ports)} ports)")
+    print(f"  {'CO2 [t]':12s} {(ref.efficiency2 * share).sum():.6f} {expected_co2:.6f}  "
+          f"({len(ref)} links, {len(ports)} ports)")
+    if len(key_glc):
+        print(f"  key: {len(share)} nodes, shares sum {share.sum():.6f}")
+        p_nom = n.links.loc[share.index, "p_nom_opt"]
+        if p_nom.sum() > 0:
+            w = n.snapshot_weightings.generators
+            crude = n.links_t.p0.reindex(columns=share.index, fill_value=0.0).mul(w, axis=0).sum()
+            print(f"  solved: max |capacity share - key| {(p_nom / p_nom.sum() - share).abs().max():.2e}, "
+                  f"max |crude share - key| {(crude / crude.sum() - share).abs().max():.2e}, "
+                  f"crude {crude.sum() / 1e6:.1f} TWh, capacity {p_nom.sum() / 1e3:.1f} GW")

@@ -7,6 +7,16 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-28 **Refinery own use: one refining link per node (T53a)** (fork, `scripts/_refinery.py`):
+  the EU `oil refining` link with a port per refinery node (93) is replaced by one
+  `EU oil refining <node>` link per node (bus3 gas, bus4 electricity, bus5 heat, per MWh of
+  crude), extendable with a 1 EUR/MW/a tie-break, capacities tied to the key
+  (`refinery_key` global constraints, `solve_network`). Why: the 1h `-upd-hps` and
+  `-upd-wy2010-hps` solves (nic5, 2026-12-25/26) stopped on Gurobi numerical trouble after
+  ~17 h: the 93-port link put one variable per snapshot in 95 balance rows (factor +68 % at
+  1h, min coefficient 2e-6 instead of 2e-3). Per-snapshot ties of node flows are undone by
+  Gurobi's presolve (toy test). Same own use per bus on the composed 2030 network (max diff
+  1e-17), min balance coefficient 4e-3; ledger check reads both layouts. 1h runs relaunched.
 - 2026-12-23 **Heat pumps sized below the peak, tank charging (T44b)** (fork `be8c8ffa`,
   `34a45337`; user): `patex.heat_pump_sizing` (output ≤ p_nom × min(1, bus heat load /
   (s × peak)), s = 0.6 in `config.patex.yaml`, provisional) and `patex.heat_pump_tank_charging`
