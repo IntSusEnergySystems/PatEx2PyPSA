@@ -4,6 +4,7 @@
         --dataset "s3://climact-dataset/patex/47.x.4?region=eu-central-1" --levers-default 2
     patex-pypsa inspect --pkl run.pkl [--grep energy-demand]
     patex-pypsa report --coupling-dir runs/pac2            # HTML Sankey + indicators
+    patex-pypsa refinery --pkl run.pkl --coupling-dir runs/pac2 --horizons 2030,2040  # adds patex_refinery_{h}.csv
     patex-pypsa build-agriculture-shares --idees-dir ../../PyPSA-Eur-CANEU/data/jrc_idees/archive/2023-v1
 """
 
@@ -56,6 +57,13 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--out", type=Path, help="default: <coupling-dir>/report")
     r.add_argument("--years", type=_horizons, help="Sankey years (default: base year + horizons)")
 
+    f = sub.add_parser(
+        "refinery", help="add patex_refinery_{h}.csv to a bundle (e.g. a downscaled one)"
+    )
+    f.add_argument("--pkl", type=Path, required=True, help="the PatEx run of the bundle")
+    f.add_argument("--coupling-dir", type=Path, required=True)
+    f.add_argument("--horizons", type=_horizons, required=True)
+
     i = sub.add_parser("inspect", help="list the PatEx variables of a run and their dimensions")
     i.add_argument("--pkl", type=Path, required=True)
     i.add_argument("--grep", default="", help="only variables containing this text")
@@ -97,6 +105,14 @@ def main(argv: list[str] | None = None) -> None:
         out = args.out or default_mappings_dir() / AGRICULTURE_SHARES_FILE
         shares.to_csv(out, index=False, float_format="%.6f")
         logging.info("wrote %s (%d countries)", out, len(countries))
+    elif args.command == "refinery":
+        from .refinery import write_refinery_balances
+
+        out = args.coupling_dir / "pypsa_inputs"
+        if not out.is_dir():
+            raise FileNotFoundError(f"{out}: not a coupling bundle")
+        write_refinery_balances(load_patex_tables(args.pkl), args.horizons, out)
+        logging.info("wrote %s/patex_refinery_{%s}.csv", out, ",".join(map(str, args.horizons)))
     elif args.command == "report":
         from .pages import write_report
 

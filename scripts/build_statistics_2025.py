@@ -25,7 +25,7 @@ group, all countries):
   and 6.1) and CH (BFE) from their national balances, split by partner with the trade
   the reporting countries declare with them;
 * PV and wind deployment pace (``trend.capacity``, MW/year): least-squares slope of
-  Ember's installed capacity 2021-2025, for the key-figures extrapolation of 2025.
+  Ember's installed capacity 2023-2025, for the key-figures extrapolation of 2025.
 
 Also writes the capacity check against Ember 2025 (country x technology group, gaps
 above ``--gap`` flagged). Mappings and their reasons: fork ``docs/reporting.md``.
@@ -274,12 +274,12 @@ def generation_rows(ember: pd.DataFrame, countries: list[str]) -> pd.DataFrame:
 
 #: deployment pace of the key-figures capacity chart: Ember capacity source -> panel
 #: title of pypsa2html's capacity overview (``trend.capacity`` rows), and the years of
-#: the least-squares fit. 2021-2025: over the countries with at least 0.5 GW, a linear
-#: fit on these five years leaves the 2025 point on the line (median residual 0.005
-#: years of slope, median R2 0.97), whereas fits starting 2015-2019 put 2025 0.3-1.8
-#: years of slope above it (deployment accelerated): they underestimate today's pace.
+#: the least-squares fit. 2023-2025 (user, 2026-12-15; before: 2021-2025): today's pace,
+#: without the slower PV years 2021-2022. Year-end capacities: the slope is the mean of
+#: the 2024 and 2025 additions. pypsa2html reads the years from ``SRC_TREND`` ("slope
+#: over <first>-<last>") for the legend of the line: keep that wording.
 TREND_SOURCES = {"Solar": "Solar PV", "Wind": "Wind"}
-TREND_YEARS = (2021, 2025)
+TREND_YEARS = (2023, 2025)
 SRC_TREND = (
     f"recent deployment pace: Ember, Yearly electricity data (2026), installed capacity, "
     f"least-squares slope over {TREND_YEARS[0]}-{TREND_YEARS[1]}, drawn from the "
@@ -954,7 +954,7 @@ def supply_rows(data_dir: Path, region: list[str], modelled: list[str],
             logger.warning("gas %s 2025: months missing for %s", direction, incomplete)
         sp = _partner_split(t, geos, mod, inside)
         split[direction] = {"modelled": sp.modelled.sum() * twh, "world": sp.world.sum() * twh}
-    book("molecules", "gas", cb.loc[cb.nrg_bal == "IPRD"].value.sum() * twh,
+    book("molecules", "gas", gas_production(data_dir, geos, months),
          split["ti"], split["te"])
     for g, (_, balance) in national.items():  # gas of the national balance 2025
         dom, imp_total, exp_total = balance["gas"]
@@ -1100,7 +1100,8 @@ PHASEOUT_AGGREGATES = {"TOTAL", "EU27_2020", "EU28", "EA20", "EA19", "EXT_EU27_2
 PHASEOUT_FORECAST = {"Norway": "NO", "United Kingdom": "GB"}
 SRC_PHASEOUT = {
     "gas": "phase-out chart, gas 2025: Eurostat monthly nrg_ti_gasm / nrg_te_gasm (net "
-           "imports per partner, TJ GCV x 0.9) and nrg_cb_gasm (indigenous production)",
+           "imports per partner, TJ GCV x 0.9) and nrg_cb_gasm (indigenous production; "
+           "Poland, confidential there: nrg_bal_c 2025)",
     "oil": "phase-out chart, oil: domestic = Eurostat nrg_bal_c 2024 primary production "
            "(crude + NGL, O4000XBIO); net imports 2025: Eurostat monthly nrg_ti_oilm / "
            "nrg_te_oilm (EU27 aggregate, the only geo stored; CY and MT under 1 % of it; "
@@ -1188,6 +1189,57 @@ def _security_rows(data_dir: Path, bal_all: pd.DataFrame, geos: list[str],
     return rows
 
 
+def gas_production(data_dir: Path, geos: list[str], months: list[str]) -> float:
+    """Indigenous gas production [TWh NCV] of YEAR: monthly ``nrg_cb_gasm``; a country
+    whose monthly values are confidential (Poland, also left out of Eurostat's EU27 sum)
+    from the annual balance ``nrg_bal_c`` (``PPRD``)."""
+    trade = data_dir / "eurostat_trade"
+    raw = pd.read_csv(trade / "nrg_cb_gasm.tsv", sep="\t", dtype=str)
+    keys = raw.iloc[:, 0].str.split(",", expand=True)
+    raw.columns = [c.strip() for c in raw.columns]
+    chosen = (keys[1] == "IPRD") & (keys[2] == "G3000") & (keys[3] == "TJ_GCV") & keys[4].isin(geos)
+    values = raw.loc[chosen, months].apply(
+        lambda s: pd.to_numeric(s.str.strip().str.split(" ").str[0], errors="coerce"))
+    values.index = keys.loc[chosen, 4]
+    monthly = values.sum(axis=1, min_count=len(months)) * GAS_NCV_PER_GCV / 3600
+    annual = pd.read_csv(trade / "nrg_bal_c_pprd_imp_exp.tsv", sep="\t", dtype=str)
+    k = annual.iloc[:, 0].str.split(",", expand=True)
+    annual.columns = [c.strip() for c in annual.columns]
+    chosen = (k[1] == "PPRD") & (k[2] == "G3000") & (k[3] == "GWH")
+    yearly = pd.to_numeric(annual.loc[chosen, str(YEAR)].str.strip().str.split(" ").str[0],
+                           errors="coerce") / 1e3
+    yearly.index = k.loc[chosen, 4]
+    out = monthly.reindex(geos)
+    filled = out.index[out.isna() & yearly.reindex(geos).notna()]
+    out[filled] = yearly[filled]
+    used = {g: round(float(out[g]), 1) for g in filled if out[g] > 0}
+    if used:
+        logger.info("gas production %d: annual balance for %s", YEAR, used)
+    if missing := sorted(out.index[out.isna()]):
+        logger.warning("gas production %d: no value for %s", YEAR, missing)
+    return float(out.sum())
+
+
+#: gas the EU region can produce per year (pypsa2html ``supply_limits.GAS_AVAILABLE``)
+GAS_AVAILABLE_TABLE = "supply.gas_available"
+
+
+def gas_available_rows(csv: Path, region: list[str], node: str = "EU") -> pd.DataFrame:
+    """Rows ``EU|<year>`` [TWh/a] of :data:`GAS_AVAILABLE_TABLE`: sum over the region of
+    the gas rows of ``fossil_production_projections.csv`` (TWh, national forecasts
+    restarted from Eurostat's latest year). Countries without rows produce nothing."""
+    d = pd.read_csv(csv, comment="#")
+    d = d.loc[(d.fuel == "gas") & d.country.isin(region) & (d.year >= YEAR)]
+    if set(d.unit) != {"TWh"}:
+        raise ValueError(f"{csv}: gas rows of {region} must be in TWh")
+    total = d.pivot(index="year", columns="country", values="value").interpolate("index").sum(axis=1)
+    return pd.DataFrame({
+        "node": node, "table": GAS_AVAILABLE_TABLE, "row": [f"{node}|{y}" for y in total.index],
+        "value": total.values, "unit": "TWh/year",
+        "source": "EU gas production available: national forecasts and TYNDP 2024, restarted "
+                  "from Eurostat 2025 (fork data/fossil_production_projections.csv)"})
+
+
 def phaseout_rows(data_dir: Path, region: list[str], node: str = "EU") -> pd.DataFrame:
     """Rows of :data:`PHASEOUT_TABLE` [TWh/year] for one region (model country codes):
     ``<fuel>|<group>`` net imports of YEAR per supplier group and ``<fuel>|Domestic
@@ -1231,10 +1283,8 @@ def phaseout_rows(data_dir: Path, region: list[str], node: str = "EU") -> pd.Dat
 
     # gas: TJ GCV -> TWh NCV
     twh = GAS_NCV_PER_GCV / 3600
-    cb = read_eurostat(trade / "nrg_cb_gasm.tsv", months)
-    cb = cb.loc[(cb.unit == "TJ_GCV") & (cb.siec == "G3000") & cb.geo.isin(geos)
-                & (cb.nrg_bal == "IPRD")]
-    book("gas", net_by_partner("gasm", ["G3000"], "TJ_GCV", twh), cb.value.sum() * twh)
+    book("gas", net_by_partner("gasm", ["G3000"], "TJ_GCV", twh),
+         gas_production(data_dir, geos, months))
     sources.append(SRC_PHASEOUT["gas"])
 
     # oil: thousand tonnes -> TWh at the 2024 energy content of the region's imports
@@ -1291,7 +1341,9 @@ EU27_GEOS = {"AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "
 def phaseout_table(groups, loc_country, countries, data_dir: Path) -> pd.DataFrame:
     """:func:`phaseout_rows` of the EU supply region (as :func:`supply_table`)."""
     eu = sorted({loc_country[m] for m in groups.get("EU", []) if m in loc_country})
-    return phaseout_rows(data_dir, eu or countries, "EU" if eu else "ALL")
+    rows = phaseout_rows(data_dir, eu or countries, "EU" if eu else "ALL")
+    projections = data_dir.parent / "fossil_production_projections.csv"
+    return pd.concat([rows, gas_available_rows(projections, eu)]) if eu else rows
 
 
 def aggregate(country_rows: pd.DataFrame, groups: dict[str, list[str]],
@@ -1384,7 +1436,7 @@ def main():
 
     if a.phaseout_only:
         old = pd.read_csv(a.out)
-        kept = old.loc[old.table != PHASEOUT_TABLE]
+        kept = old.loc[~old.table.isin([PHASEOUT_TABLE, GAS_AVAILABLE_TABLE])]
         new = phaseout_table(groups, loc_country, countries, a.data_dir)
         new = new.assign(year=YEAR)[old.columns]
         pd.concat([kept, new]).to_csv(a.out, index=False)

@@ -7,6 +7,198 @@ PatEx). One entry per merge into `master`. Details: `git log`.
 
 Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 
+- 2026-12-28 **Refinery own use: one refining link per node (T53a)** (fork, `scripts/_refinery.py`):
+  the EU `oil refining` link with a port per refinery node (93) is replaced by one
+  `EU oil refining <node>` link per node (bus3 gas, bus4 electricity, bus5 heat, per MWh of
+  crude), extendable with a 1 EUR/MW/a tie-break, capacities tied to the key
+  (`refinery_key` global constraints, `solve_network`). Why: the 1h `-upd-hps` and
+  `-upd-wy2010-hps` solves (nic5, 2026-12-25/26) stopped on Gurobi numerical trouble after
+  ~17 h: the 93-port link put one variable per snapshot in 95 balance rows (factor +68 % at
+  1h, min coefficient 2e-6 instead of 2e-3). Per-snapshot ties of node flows are undone by
+  Gurobi's presolve (toy test). Same own use per bus on the composed 2030 network (max diff
+  1e-17), min balance coefficient 4e-3; ledger check reads both layouts. 1h runs relaunched.
+- 2026-12-23 **Heat pumps sized below the peak, tank charging (T44b)** (fork `be8c8ffa`,
+  `34a45337`; user): `patex.heat_pump_sizing` (output ≤ p_nom × min(1, bus heat load /
+  (s × peak)), s = 0.6 in `config.patex.yaml`, provisional) and `patex.heat_pump_tank_charging`
+  (the bound applies to heat-pump output minus decentral water tank charging, constraint
+  `Link-heat_pump_profile-<bus>`). Why: with the profile at s = 1 a heat pump had ~2,400
+  full-load hours, so resistive heaters beat heat pumps until 2040 and buildings' final
+  energy stayed flat 2030-2035; s = 0.6 covers ~95 % of the heat at ~3,800 h (bivalent
+  parallel). Runs: 3h `-imp-cc-upd-hps` (Lemaitre4), 1h `-upd-hps`, `-upd-wy2010-hps` (nic5,
+  replacing the 1h -upd launches). Fork `docs/buildings.md`.
+- 2026-12-23 **Checks of the -upd runs** (no code change): all 21 solves (7 runs x 3 horizons)
+  with bus balances closed (max residual 0.009 MW), bounds respected, no load shedding, CO2 cap
+  binding, refinery own use as dispatched equal to the bundle key, ledgers equal to -imp-cc's
+  except the T50 gas limits and the new refinery block. Barrier objectives inflated in five solves
+  by the unbounded pool tie-break variables (cost rebuilt from the network = the dual bound within
+  0.6 %): compare costs on the rebuilt value. T52 nuclear availability checked.
+- 2026-12-22 **Reports of the -upd runs with refinery own use**: the refining link's ~93
+  ports make every solved network ~4x heavier in memory once loaded (dense flow table per port
+  number for all links). `scripts/slim_refinery_network.py` writes a report copy with one
+  refining link per node (port 3 gas, 4 electricity, 5 heat; same flows), used by the report
+  job (full networks kept in `networks_full/`); `build_network_costs.py` keeps one network in
+  memory. pypsa2html `can-climact`: refinery gas, electricity and heat into the oil refining
+  node, its gas carbon moved from the gas node to the oil node, crude supply net of these
+  inputs. -imp-cc-upd and -upd-wy2010 published as `reference-green_import_updated/` and
+  `reference-green_import_2010_updated/` (index page rows added).
+- 2026-12-21 **Runs on the current model** (user): overlays `...-ens-oil-sur-imp-cc-upd`,
+  `-imp-cc-upd-{m20,m10,p10,p20}` and `-noimp-upd` redo the green-imports reference, the
+  H2/NH3 import price sensitivity and the no-imports run with `config.patex.yaml` as it stands
+  (nuclear operation T52, no new nuclear; refinery own use T53; gas netback and field capacity
+  T47; EU gas caps from 2025 T50) and a CO2 cap of -55 % (2030), -72.5 % (2035), -90 % (2040)
+  of 1990 (was -50 / -70 / -90). Launched on Lemaitre4 2026-12-21 (EU28 3h). T53 also
+  cherry-picked onto `feature/eu-downscale`, the branch the cluster jobs import.
+- 2026-12-21 **Refinery own use** (user; T53): new `patex.refinery_own_use` (true in
+  `config.patex.yaml`). The `oil refining` link now loses PatEx's own oil per MWh of crude
+  (refinery gas, coke, fuel oil burnt on site), takes PatEx's refinery gas (fossil, bio,
+  synthetic: the model picks the origin), electricity and heat per MWh of crude at the refinery
+  nodes (new rule `build_patex_refinery_key`: Hotmaps 2014 refinery emissions, EU-wide key) and
+  emits the CO2 of the oil and gas it burns. Before, the link's loss was PatEx's refinery CO2
+  expressed as crude, so the refinery gas volume, the biomethane and e-gas of PatEx's refinery
+  fuel switches, and the electricity and heat were missing. PatEx's flat refinery efficiency is
+  not taken (Eurostat losses 0.5-0.7 %; it would count the own oil twice). Per MWh refined, so
+  the own use follows PyPSA's endogenous refining (it refines the fossil oil of its whole
+  region). PATEX_PyPSA: `patex_pypsa/refinery.py`, bundle file `patex_refinery_{h}.csv`, CLI
+  `patex-pypsa refinery`, ledger check. Not yet run.
+
+- 2026-12-21 **Nuclear operation** (user; fork `b1b2be72`, T52): `nuclear_fleet` gets
+  `availability_years`, `monthly_profile` and `must_run_share` (default off). `config.patex.yaml`:
+  availability = PRIS mean 2015-2024 (France 0.685, was 2023's 0.622), monthly factors per country
+  from Eurostat `nrg_cb_pem` and, for France, RTE eco2mix weekly peaks (outages in summer), must-run
+  half of the available capacity (was 0.10 below it), for existing and new reactors. Why: the old
+  floor kept France at its minimum 23 % of the time in 2040 with 11 TWh of modulation, against more
+  than 30 TWh in 2024. Not yet run. Also: break-even map of new nuclear per price zone published
+  (`pypsa_results/nuclear_breakeven/`, private notes).
+
+- 2026-12-21 **Weather-year and new-nuclear runs analysed** (no code change): -imp-cc-wy{2023,
+  2010,2009,2020} (fork `84ce29ce` on Lemaitre4, `jobs/launch_wy_all.sh`, 2030-2040 all with the
+  weather year, no warming shift, existing heaters fixed at wy2023's) and -imp-cc-nuc-{5000,4000}
+  (2040 only from -imp-cc's 2035) copied back and validated; wy1996 not solved (Gurobi session
+  limit), the 2040-only weather runs cancelled earlier by the user. Comparison script and figures in
+  `private_notes/` (`weather_years/compare_wy.py`, FINDINGS 2026-12-21).
+
+- 2026-12-17 **Modern report** (user brief `html_report` of the workspace; pypsa2html
+  `can-climact` `c549038`, decision D33, `docs/MODERN_REPORT.md`): generic report for any
+  PyPSA-Eur run, `python -m pypsa2html.modern build --config <run>/pypsa2html.yaml --out
+  <run>/report_modern`. One self-contained page per country, all modelled countries and the
+  EU; tabs: overview (key figures), final demand (sector x carrier, four views), electricity,
+  capacities and their yearly output, energy Sankey, emissions, building heat; stacked areas
+  with a pie per year, data tables, PNG / PDF, one .ods per page; statistics year from
+  `statistics_2025.csv`. Test report of -imp-cc 3h built locally (4 min, 6.2 GB):
+  `results/<-imp-cc run>/report_modern/` (not published). Capacities checked against the
+  existing report's tables (EU, every row equal).
+
+- 2026-12-17 **CAN page: model documentation** (user): side page `can_report/methodology.html`
+  and `methodology.pdf` (headless Chrome), `scripts/build_can_methodology.py`: sources, methods
+  and assumptions per topic (overview, set-up, downscaling, demand, supply, networks, emissions,
+  reporting) in cards of one layout, "what comes from where" matrix, register of the 45 key
+  assumptions and 70 numbered sources. Text summarises the fork's `docs/*.md`; run settings
+  (horizons, CO2 cap, countries, nodes, time steps, climate shift, cost of capital) read from
+  `n.meta` of the solved network. Linked from the CAN page menu and Method section; published
+  2026-12-17 in `pypsa_results/CAN_report/`.
+
+- 2026-12-17 **CAN page: production and consumption profiles** (user; adapted from Climact's
+  Streamlit page `pypsa_profiles.md`): section "Hour by hour", two stacked charts (carrier,
+  production or consumption, year; every time step, or daily / weekly / monthly sums), EU only,
+  groups and colours of the pypsa2html dispatch view, CSV of the shown data, PNG / PDF.
+  `scripts/can_report_profiles.py` (solved networks -> `can_report/profiles/<year>_<carrier>.js`,
+  one file per year and carrier loaded on demand, 5.5 MB for three horizons, and
+  `can_report_profiles.json`). Balance of a carrier: flows at EU buses; lines, pipelines and the
+  distribution grid inside the EU = network losses; the rest = net imports / exports with NO,
+  GB, CH (for the shared oil and methanol buses: refining and imports in the EU, the other
+  countries' use as export). Checked: EU electricity net exchange = pypsa2html's (−12.8 TWh,
+  -imp-cc 2040); wind + solar share of the headline = the page's electricity mix (85 %).
+
+- 2026-12-16 **New nuclear cost sensitivity launched** (user): overlays
+  `…-imp-cc-nuc-{2040only,6500,5000,4000}` (8 000 EUR/kW = `-nuc`), 7 % for every technology,
+  2040 only from the -imp-cc 2035 network. A lower rate for nuclear alone was examined and
+  dropped: nuclear is not financed more cheaply than wind or solar without state support
+  (Fraunhofer ISE 2024; CEPA for DESNZ 2025; European Commission SWD(2025) 160: 7.5 % real).
+
+- 2026-12-16 **CAN page: supplier pies, chart downloads** (user): gas and oil supplier charts
+  switch to the pie of one year, as electricity; shares largest first from noon (supply under the demand line, filled from the bottom of the
+  stack); "Used" rows of the gas table per supplier; data table for oil (now in the .ods,
+  18 tables); stacked bars from the largest share (bottom) to the smallest of the first bar; notes on how the origin of gas and oil is recorded (production, transit). PNG (3x) and PDF (4x, lossless image) buttons on every chart, saved as shown
+  with the title; script in the page, no extra library (`SAVE_JS`).
+
+- 2026-12-16 **Electrification rate on the EU's final energy scope** (user): shipping and the
+  ammonia used as raw material left out of the denominator, international aviation kept
+  (Eurostat `FEC_EED` = FC_E + INTAVI - ambient heat, checked on `nrg_bal_c` 2024; fork
+  `docs/reporting.md`). pypsa2html `ELECTRIFICATION_SECTORS`, CAN page, note above the chart
+  (`TEXTS` in `pypsa2html_config.py`). Key-figures pages of the four online runs rebuilt; the
+  local -sur-imp and -sur-imp-al reports keep the old scope.
+
+- 2026-12-16 **CAN page: gas table, spreadsheet; merit order in the other reports** (user):
+  chart "Where the EU's fossil gas comes from" removed (redundant with the supplier chart,
+  which now has a data table: supply available, demand, gas used by origin). Every data table
+  of the page in one LibreOffice spreadsheet (`can_report_tables.ods`, also embedded in the
+  page). Supply, energy consumption, Sankey (EU, all) and key-figures pages (every node) of the six 3h
+  runs rebuilt (`jobs/report_gas_origin.sh`), the four online reports updated.
+  Note under the clean energy chart: electricity shares are of consumption without hydrogen
+  production, deducted from renewables only; they differ from shares of generation.
+
+- 2026-12-16 **Origin of fossil gas in merit order in every report** (user): EU production,
+  then the Norway / UK surplus, then the rest of the world (pypsa2html
+  `SupplyBalance.gas_origin`; supply tables, self-sufficiency, supplier chart, EU Sankey, CAN
+  page). EU gas caps restarted from Eurostat 2025 (fork
+  `data/fossil_production_projections.csv`, `docs/energy.md`). 2025 statistic corrected: Poland
+  (confidential in the monthly data) was missing from EU gas production (301 -> 338 TWh).
+  CAN page: electricity supply as stacked chart or pie of one year. Replaces the gas
+  wording of the entry below.
+
+- 2026-12-16 **CAN Europe report page: clean energy share, gas wording** (user): nuclear
+  stacked on the renewable share (final energy and electricity). Same SHARES calculation with
+  nuclear electricity eligible (`renewable_share(..., nuclear=True)` in pypsa2html);
+  2025 from Eurostat balances and monthly electricity. The two gas supply charts now say what
+  each shows: the least-cost purchases of the run, and the supply available. They differ in
+  2040 because Norwegian and world gas cost almost the same in the model.
+
+- 2026-12-15 **CAN Europe report page, revision** (user's comments): no key figures section
+  (imports by fuel moved to "Fossil fuel dependence"); gas origin for the EU only; smart
+  charging redrawn (flexible share of the fleet = Elia assumption, average day, effect on
+  expensive hours and price paid; no installed / plugged-in charger power); sources of the
+  2025 battery power and definitions of the nuclear shares stated; pumped hydro text
+  follows the yearly values (it can peak before the last horizon).
+
+- 2026-12-15 **CAN Europe report page** (user; Climact's "Report outputs_structure"):
+  `scripts/can_report_data.py` (solved networks + 2025 statistics ->
+  `results/<run>/can_report_data.json`) and `scripts/build_can_report.py` (one page,
+  `results/<run>/can_report/index.html`). Charts of the pypsa2html report are read from its
+  built EU pages; new: gas by sector, gas origin EU / Europe, seasonal gas storage, use of
+  batteries and pumped hydro, smart charging, flexible electrolysis and ammonia, nuclear.
+  Gas in bcm (10 TWh, NCV), oil in Mtoe. Gas store levels are shown above the yearly
+  minimum: the start level of a cyclic store is free.
+
+- 2026-12-15 **Weather-year runs** (user; fork `84dcb3dd`): `patex.space_heat_factor_file`
+  (PyPSA-Eur's degree-day regression, 1 = 2023, the year PatEx's buildings demand is
+  calibrated on, not climate-corrected), `patex.brownfield_run` + inherited assets on the new
+  year's profiles, `nuclear_fleet.availability_year`, `patex.fallback_residual_load`.
+  2026-12-16, fork `f525367a`: existing wind / PV above its resource class's potential is taken
+  from the other classes of the bus (`spread_excess`), as dropping it created up to 106 GW of
+  rooftop potential in another weather year. The reference runs still drop it (unchanged).
+  Then (user, fork `2aa9ee8d`): 2040-only solves cancelled, all horizons optimised per weather year.
+  Fork `b5d30fe9`: `heating_stock.stock_file`, same existing heaters in every weather year.
+
+- 2026-12-15 **New nuclear plants as an option** (user; fork `d31151c1`):
+  `nuclear_fleet.new_build`, default off, with interest during construction. Not run yet.
+
+- 2026-12-15 **Report: recent PV / wind pace over 2023-2025** (user; was 2021-2025):
+  `TREND_YEARS` in `scripts/build_statistics_2025.py`; the legend of the line now states
+  the years (pypsa2html `keyfigures._pace_years`, read from the source text), fork
+  `docs/reporting.md`. EU PV 51.8 -> 57.8 GW/yr, EU wind 13.9 -> 12.3 GW/yr. Reports not
+  rebuilt yet (TODO T48).
+
+- 2026-12-15 **-imp-cc at 1h** (user; fork `d1615d35`, overlay `...-imp-cc-1h-nic5.yaml`): same
+  settings as the 2h run, nic5 `hmem` (64 cores / 900000M), solved horizon by horizon with a
+  resume job. Launched. 2026-12-21: solve 11513787 did 2030 and 2035 (exit 75 by design),
+  resume 11513788 did 2040; optimal 3/3, copied back, ledgers equal to the 2h run's. Compared
+  with 2h and 3h from the make_summary csvs (figures in private FINDINGS): system cost converges
+  with the time step, main capacities within 1 % of 2h; decentral heat storage, rural heat
+  pumps and rooftop PV are the resolution-sensitive items. CAN pages of the 2h and 1h runs
+  built (user): EU pages key_figures, fec, supply on Lemaitre4 (pypsa2html `9ec48d3`, config
+  from the current `pypsa2html_config.py`), then `can_report_data.py`, `can_report_profiles.py`,
+  `build_can_methodology.py --pdf`, `build_can_report.py` locally; not published.
+
 - 2026-12-14 **Domestic gas field capacity** (user; `import_limits.domestic_gas_capacity_fit`):
   each PatEx country's gas field capacity >= its domestic cap / 8760 h. GEM lists only the
   large fields (HU 156 MW for a 16.8 TWh cap in 2030; HR, CZ, SK, BE, BG, ES, FR, GR, SI
@@ -35,10 +227,11 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
   carrier. `data/import_prices_country_coc.csv`: H2 (Morocco) 162.2 / 131.7 / 110.4, NH3
   (Australia, was Argentina) 184.4 / 153.3 / 129.7, methanol (Australia) 239.1 / 199.9 /
   171.6 EUR2025/MWh. Overlay `-ens-oil-sur-imp-cc` replaces `-imp-al` as the
-  green-imports run; launched on Lemaitre4.
+  green-imports run; solved 2026-12-14 (Lemaitre4 8281620), report published 2026-12-15
+  as `pypsa_results/reference-green_import/`, replacing -imp-al's. Also solved at 2h (8281702).
 - 2026-12-14 **Sensitivity of the H2 / NH3 import prices** (user): overlays
   `-imp-cc-{m20,m10,p10,p20}`, both prices x 0.8 / 0.9 / 1.1 / 1.2, methanol unchanged
-  (`build_import_prices_aligned.py --scale`); launched on Lemaitre4.
+  (`build_import_prices_aligned.py --scale`); solved 2026-12-14/15 (Lemaitre4), validated.
 - 2026-12-14 **Supply page: phase-out of imported gas and oil** (user; pypsa2html
   `charts/phaseout.py`, `build_statistics_2025.phaseout_rows` / `--phaseout-only`, fork
   `docs/reporting.md` "Phasing out imported gas and oil"): one stacked-area chart per
@@ -1136,6 +1329,60 @@ Fork: `IntSusEnergySystems/PyPSA-Eur-CANEU`, cloned to `../../PyPSA-Eur-CANEU`.
 Not modified. Used as is (`patex run`, dataset `47.x.4` on S3).
 
 ## PATEX_PyPSA
+
+### 2026-12-23 — CAN page: gas price setting, Commission nuclear points (trade-adjusted share added, then dropped)
+
+User, 2026-12-23. `build_can_report.py`:
+- Nuclear capacity chart: the Commission's 2025 and 2050 values are two markers, no line
+  (its path between them is not known; a straight line was misleading).
+- New chart after "Share of renewable energy ...": the electricity shares (renewable,
+  clean) with trade booked at the exporter's mix (option chosen by the user over removing
+  exports only): RES-E numerator minus EU exports times the EU's yearly renewable (clean)
+  share of gross generation, plus imports times each partner's (NO, GB, CH) yearly share,
+  over the unchanged RES-E denominator. Trade as pypsa2html counts it (net exchange per
+  snapshot, each branch at the EU's end): gross line flows double-count transit
+  (NO -> EU -> GB). Methodology note under the chart; 2025 not shown.
+- New chart in the gas section, "Electricity whose price gas plants set": share of EU
+  generation in zone-snapshots where a gas plant (CCGT/OCGT, CHP apart) sets the price.
+  A running plant (> 1 % of p_nom) is marginal when its cost from the duals
+  ((marginal_cost + gas price - eff2 * CO2 price [- heat value for CHP]) / efficiency)
+  equals its zone price within 0.5 EUR/MWh; a zone counts when its price equals the cost
+  of a marginal gas plant (own zone or coupled). Price matching rather than "partly
+  loaded" because the solves use barrier without crossover; partly loaded plants match
+  their zone price to < 0.01 EUR/MWh (checked on -upd 2030). Weights: generation per zone
+  (generators and hydro on AC / LV buses, links from non-electric buses; no storage, no trade).
+- The proposed "minimum gas capacity" chart (installed minus unused per zone) is not made
+  (user: does not reflect enough what could be done).
+
+`can_report_data.py`: `electricity_trade`, `zonal_generation`, `gas_price_setting`;
+`clean_shares` adds `electricity_traded` and its terms, and checks the EU trade against
+the report's (1 TWh / 1 %); `--only shares,gas_price_setting` updates an existing JSON
+without `statistics_2025.csv`. pypsa2html (`can-climact`): `renewable_share` also returns
+RES-E, its denominator, the production share and the electricity trade (test added).
+Rebuilt and checked locally for the six online CAN pages (old pages in
+`results/<run>/can_report_before_2026-12-23/`).
+
+Same day, user: the trade-adjusted share chart is removed again (the shares moved by at most
+~1.3 points; clean electricity is ~100 % in 2040 because fossil-fired output is ~0.3 % of
+consumption, FINDINGS). `electricity_trade` and `electricity_traded` removed, pypsa2html
+commit reverted; pages rebuilt and republished. Figures kept in FINDINGS.
+
+### 2026-12-21 — CAN page: imports above the 2025 level in the supplier charts
+
+`build_can_report.py`: where a run's EU fossil gas or oil demand is above every supplier held at
+its 2025 level (plus Norway / UK forecasts and domestic production), the gas and oil supplier
+charts get a hatched top layer "Imports above the 2025 level" equal to the gap, its row in the
+data table and pies, and one sentence in the chart note; before, the page stopped with "demand
+without a supplier". Drawn only where needed: pages of runs without a gap are unchanged
+(checked on -imp-cc 3h). Why: the 2010 weather-year run needs extra gas imports in 2030 (user,
+2026-12-21).
+
+### 2026-12-21 — Cluster access with a shared back-off
+
+`scripts/cluster/cluster_ssh.sh <host> '<cmd>'`: one command on a CÉCI cluster through the
+shared SSH master; after a failed login (gateway time-out) no session tries again for 60 min.
+`scripts/cluster/cluster_status.sh <host> [days] [jobids]`: queue, accounting and log tails in
+one call. Why: the CÉCI gateway throttled the logins twice (2026-12-06, 2026-12-21).
 
 ### 2026-12-14 — Electricity supply mix as one stacked area chart
 

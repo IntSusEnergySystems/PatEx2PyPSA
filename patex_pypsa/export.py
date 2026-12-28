@@ -12,6 +12,7 @@ Layout (mirrors TIMES_PyPSA's ``<coupling_dir>``)::
         ├── patex_heat_technologies.csv    # PatEx heating efficiencies and technology mix used (dataset, levers of the run)
         ├── patex_supply_{h}.csv           # country × fuel gross imports, domestic production [TWh/a]
         ├── patex_co2_intensity_{h}.csv    # PyPSA-Eur carrier → CO2 intensity [tCO2/MWh], + oil refining
+        ├── patex_refinery_{h}.csv         # refinery crude, output, own use by carrier [TWh], CO2 [Mt]
         ├── patex_co2_weights_{h}.csv      # per country: fossil TWh and CO2 per carrier, refinery CO2 / output
         ├── patex_co2_factors.csv          # PatEx factors used (sector, fuel) [tCO2/MWh]
         ├── patex_demands_long.csv         # every horizon, long format, for QA
@@ -46,6 +47,7 @@ from .heat import heating_efficiencies, useful_heat
 from .indicators import INDICATORS_FILE, indicator_series, load_definitions
 from .sankey import SANKEY_FLOWS_FILE, SANKEY_NODES_FILE, load_flow_rules, sankey_flows
 from .extraction import coverage, extract, load_rules
+from .refinery import REFINERY_TABLES, write_refinery_balances
 from .io import load_patex_tables, sha256
 
 logger = logging.getLogger(__name__)
@@ -400,6 +402,11 @@ def export_coupling_dir(
             co2_weights(energy, co2_factors, tables, h).rename(index=country_map).to_csv(
                 out_dir / f"patex_co2_weights_{h}.csv", float_format="%.6f"
             )
+        # refinery own use per MWh refined (``patex.refinery_own_use``)
+        if all(t in tables for t in REFINERY_TABLES):
+            write_refinery_balances(tables, [h], out_dir)
+        else:
+            logger.warning("no PatEx refinery tables: no patex_refinery_%d.csv", h)
         heat_eff = hp_heat = None
         if heat_technologies is not None:
             # PatEx useful / final heat per country (audit #4); the final heat must be

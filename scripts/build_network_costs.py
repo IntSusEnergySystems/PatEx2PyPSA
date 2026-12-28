@@ -76,12 +76,12 @@ def load_shares(n: pypsa.Network) -> pd.DataFrame:
     return frame
 
 
-def build(networks: dict[int, pypsa.Network], components: pd.DataFrame,
+def build(shares_by_year: dict[int, pd.DataFrame], components: pd.DataFrame,
           consumption: pd.Series) -> pd.DataFrame:
+    """``shares_by_year``: ``load_shares`` of each horizon's solved network."""
     rows = []
     missing = set()
-    for year, n in networks.items():
-        shares = load_shares(n)
+    for year, shares in shares_by_year.items():
         multi = shares.groupby("country")["location"].transform("size") > 1
         for (_, r), is_multi in zip(shares.iterrows(), multi):
             c = r["country"]
@@ -123,15 +123,16 @@ def main():
     consumption = national_consumption(
         statistics if statistics.is_absolute() else a.pypsa_eur / statistics
     )
-    networks = {
-        int(f.stem.split("_")[-1]): pypsa.Network(f)
+    # one network in memory at a time (three EU28 3h networks did not fit 18 GB)
+    shares_by_year = {
+        int(f.stem.split("_")[-1]): load_shares(pypsa.Network(f))
         for f in sorted((results / "networks").glob("solved_*.nc"))
         # solved_<horizon>.nc only (not e.g. solved_<h>_before_pool_correction.nc)
         if f.stem.split("_")[-1].isdigit() and f.stem.count("_") == 1
     }
-    if not networks:
+    if not shares_by_year:
         raise SystemExit(f"no solved networks under {results}")
-    table = build(networks, components, consumption)
+    table = build(shares_by_year, components, consumption)
     out.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(out, index=False)
     totals = table[table.view == "tariff"].groupby("year")["value"].sum()

@@ -10,6 +10,51 @@ add, or move items to "Done" with the commit.
 
 ## Next
 
+- [ ] **T53 Refinery own use on the refining link** (user, 2026-12-21; fork `docs/energy.md`
+  "Refinery own use", `patex.refinery_own_use` true in `config.patex.yaml`): bundle file
+  `patex_refinery_{h}.csv`, rule `build_patex_refinery_key`, hook `add_patex_refinery_own_use`.
+  First runs 2026-12-21/22 (-upd set on Lemaitre4): log line present, solves optimal. Done:
+  CAN gas chart (refinery gas side input), pypsa2html (`can-climact` `b56eab2`, `7aa3ce1`:
+  gas / electricity / heat into `pet_pe`, gas carbon to the oil node). Open:
+  (a) ~~one link with ~93 ports~~ **done 2026-12-28** (fork, `scripts/_refinery.py`): one
+  `EU oil refining <node>` link per node, capacities tied to the key (option C of 12-22). The
+  93-port link was also why both 1h -hps solves failed (dense barrier factor, coefficients
+  2e-6). Networks of the old layout still need `slim_refinery_network.py` for reports; check
+  memory of plots / make_summary on the first new run;
+  (b) `downscale_bundle.py` (branch `feature/eu-downscale`) does not copy
+  `patex_refinery_{h}.csv` yet: add it, or rerun `patex-pypsa refinery` after each downscale;
+  (c) figures of the first runs to FINDINGS (refinery gas vs import caps).
+- [ ] **T52 Nuclear operation** (user, 2026-12-21; fork `b1b2be72`, `docs/energy.md` "Operation in
+  `config.patex.yaml`"): availability = PRIS mean 2015-2024, monthly profile
+  (`data/nuclear_monthly_profile.csv`, `scripts/build_nuclear_monthly_profile.py`), must-run 0.5 of
+  the available capacity, existing and new reactors. Not yet run, not on Lemaitre4 (deploy the fork;
+  the profile CSV is tracked, the raw data in `data/nuclear_availability/` are not needed there).
+  Checked on the -upd runs (2026-12-23): log present, FR annual availability 0.685 in the solved
+  networks, French modulation 2040 about 37 TWh (was 11; floor reached in 20 % of the steps);
+  break-even map recomputed with `--rules current`, online since 2026-12-23. Dynamics (2040):
+  ~1 floor/ceiling change per day, floor only below the variable cost; within published French limits
+  (30 % min power, 5 %/min) except that the whole fleet reaches the floor together (no end-of-cycle
+  restriction, no shutdown option, no wear cost): possible refinement, Julien to decide. Open: the three load-following
+  sources (EDF 2026 study, EUR Vol. 2 §2.9, Spain 2025) were seen only via summaries.
+- [ ] **T51 Modern report** (user, 2026-12-17; pypsa2html `modern`, `docs/MODERN_REPORT.md`):
+  test report of -imp-cc 3h in `results/<-imp-cc run>/report_modern/`, published 2026-12-17 as
+  `pypsa_results/reference-green_import_modern/` (rsync without `data/`). Waiting for Julien's
+  review of structure and remarks; then decide whether it replaces the existing report.
+- [ ] **T49 CAN Europe report page** (user, 2026-12-15; `scripts/can_report_data.py`, then
+  `scripts/build_can_report.py`, commands in their docstrings): built for -imp-cc 3h,
+  published 2026-12-17 as `pypsa_results/CAN_report/`. Clean energy share, gas supplier table and .ods download added 2026-12-16;
+  profiles window (`scripts/can_report_profiles.py`, run it before `build_can_report.py`)
+  2026-12-17, maybe for the 1h run later. Model documentation side page (`methodology.html` + PDF,
+  `scripts/build_can_methodology.py ... --pdf`, after `build_can_report.py`) published 2026-12-17;
+  update its text when a fork `docs/<sector>.md` changes. 2026-12-23: gas price-setting chart,
+  Commission nuclear points (CHANGELOG); trade-adjusted share chart made then dropped (user);
+  minimum gas capacity chart not wanted for now (user). To add:
+  new-nuclear sensitivity (placeholder in the Nuclear section); maybe EV
+  flexibility (Elia reference vs High Flex, V2G). National nuclear plans: official sources
+  still to read.
+- [ ] **T50 Gas origin in merit order** (user, 2026-12-16): reports of all six 3h runs rebuilt,
+  the four online ones updated (2026-12-16). Left: deploy the fork (new EU gas caps) before the
+  next prepared run; not into the weather-year runs, already composed with the old caps.
 - [ ] **T47 Domestic gas netback** (user, 2026-12-14; fork `1a64f059`,
   `import_limits.domestic_gas_netback: 1.0` in `config.patex.yaml`, fork `docs/energy.md`
   "Domestic gas netback"; ACER tariffs in fork `data/gas_import_tariffs/`, untracked, not
@@ -60,15 +105,14 @@ add, or move items to "Done" with the commit.
   imports, `sector.imports.enable: false`): solved 2026-12-12, optimal, ledger clean,
   reports published as `reference-green_import/` and `reference-no_green_imports/`.
   `-ens-oil-sur-imp-cc` (import prices with a cost of capital per exporting country,
-  replaces -imp-al; user 2026-12-14): launched on Lemaitre4 (fork `07d431a0`,
-  `jobs/launch_ens_oil_sur_imp_cc.sh`: prep 8281619, solve 8281620);
-  Sensitivity `-imp-cc-{m20,m10,p10,p20}` (H2 and NH3 import prices -20 / -10 / +10 / +20 %,
-  user 2026-12-14): launched on Lemaitre4 (job ids in NEXT_SESSION); validate each (prices
-  in the prepare log), copy back, table of imports / domestic H2 / NH3 / cost vs price.
-  `-imp-cc` at 2h (user 2026-12-14): launched on Lemaitre4 (prep 8281701, solve 8281702).
-  1h: not launched, memory per Gurobi thread above Lemaitre4's 6 GB per core (user to decide). validate (prices in the
-  prepare log: H2 162.2 / 146.9 / 131.7, NH3 184.4 / 168.9 / 153.3), copy back, compare
-  with -imp-al and -noimp, then publish its report as `reference-green_import/`.
+  replaces -imp-al), its sensitivity `-imp-cc-{m20,m10,p10,p20}` (H2 and NH3 prices -20 /
+  -10 / +10 / +20 %) and `-imp-cc` at 2h: solved 2026-12-14/15 on Lemaitre4, optimal,
+  prices checked in the prepare logs, copied back (md5), ledgers = -imp-al's. -imp-cc 3h
+  report published 2026-12-15 as `reference-green_import/` (job 8282303). Figures: FINDINGS
+  2026-12-15. 1h: launched 2026-12-15 on nic5 `hmem` (fork `d1615d35`; prep
+  11513786, solve 11513787, resume 11513788): optimal 3/3, copied back, ledgers = 2h's,
+  compared with 2h and 3h 2026-12-21 (FINDINGS). CAN pages of 2h and 1h built 2026-12-21
+  (local, not published). Left: delete the nic5 copies (approval).
   Left: -sur-imp's validation (prices in the logs) was not redone; its online report removed.
   Left: the -hpt-tb report lacks the new electrification chart and the line-style
   change of the self-sufficiency chart, and the `Europe` region of the supply page
@@ -80,6 +124,17 @@ add, or move items to "Done" with the commit.
   2040?; solid biomass use vs the old cap; EU oil domestic vs cap; ledger. Then rebuild
   only the changed report pages (supply, key figures) and compare with -hpt-tb; the
   supply page now has the per-fuel-group self-sufficiency lines (pypsa2html `f7457e8`).
+
+- [x] **New nuclear cost sensitivity** (user, 2026-12-16): runs `…-imp-cc-nuc{,-6500,-5000,-4000}`
+  (8 000 / 6 500 / 5 000 / 4 000 EUR/kW, 2040 only). All solved, validated (optimal, ledger,
+  break-even = cost where built) and copied back 2026-12-21; figures in private FINDINGS.
+  Left: price-zone map (user).
+
+- [x] **Weather-year runs** (user, 2026-12-15 / 16): `…-imp-cc-wy{2023,2010,2009,2020}` solved,
+  validated (optimal 3/3, ledgers differ only in building and district heat) and copied back
+  2026-12-21; costs, capacities, prices and new-nuclear break-even compared with wy2023 (private
+  FINDINGS). wy1996 not solved (Gurobi session limit) and not resubmitted (user, 2026-12-21).
+  Open: wy2020's `plot_balance_map_interactive` (co2_stored) fails with KeyError 'bus'.
 
 - [ ] **Bound the pool tie-break variables** (fork `solve_network` pool_terms): x, y have
   no upper bound, only the 0.2 EUR/MWh penalty; with crossover off the barrier can stop
@@ -103,6 +158,18 @@ add, or move items to "Done" with the commit.
   the ground-PV per node (fork branch `feature/ground-pv-atlite-2`), into the fork's
   `data/` + README and a copy on Lemaitre4; links that worked before and fallbacks in
   `private_notes/ground_pv_atlite/STATUS.md`. Through a Haiku subagent.
+- [ ] **T44b Heat pumps sized below the peak, tank charging** (user, 2026-12-23): fork
+  `be8c8ffa` `patex.heat_pump_sizing` 0.6 + `heat_pump_tank_charging` (in
+  `config.patex.yaml`): output ≤ p_nom × min(1, L / (0.6 × peak)); bound on output minus
+  decentral water tank charging. Runs launched 2026-12-23: 3h `-imp-cc-upd-hps` Lemaitre4
+  (prep 8439735, solve 8439736); 1h `-upd-hps` / `-upd-wy2010-hps` nic5 (11545398-403;
+  the 1h -upd solves were cancelled before starting). Check: log lines
+  `patex.heat_pump_profile:` (sizing 0.6), `patex.heat_pump_tank_charging:` (heat buses,
+  chargers); new heat-pump GW and heat vs -upd (2030/2035) and vs the PatEx cap; resistive
+  heat; tank use; winter peak load; buildings final energy on the CAN page. Open: s = 0.6
+  provisional (no standard found: VDI 4645, MCS MIS 3005-D, Fraunhofer WP-QS im Bestand
+  2024 to obtain); heat-pump capital cost from the 2018 DEA catalogue (1,135 EUR/kW in
+  2030, DEA 2025 edition ~1,590), not changed; COP (model 2.4-2.6 seasonal) vs field.
 - [ ] **T44 Decentral heat pumps** (user, 2026-12-03, `comments_report` "too many heat
   pumps in 2030"): implemented on fork `develop` `a4eadcf8`, **not yet run** (fork
   `docs/buildings.md`): `patex.heat_pump_cap` (per PatEx country, decentral heat-pump heat
@@ -368,6 +435,8 @@ Each as an option with its data retrieved online (rule + source + date in the fo
 
 One line per item; details in [CHANGELOG.md](CHANGELOG.md) and the commits.
 
+- [x] **T48 Key-figures pages rebuilt** with the PV / wind pace over 2023-2025 (2026-12-16,
+  together with T50), every node of the six 3h runs.
 - 2026-12-03 Workspace clean-up (user): superseded runs, resources and logs deleted (~24 GB);
   onshore wind workflow documented up to v13 (README "Reproduce v13", data READMEs).
 - 2026-12-02 Existing batteries (`existing_batteries`): 2025 fleet (95.9 GWh / 49.7 GW,
