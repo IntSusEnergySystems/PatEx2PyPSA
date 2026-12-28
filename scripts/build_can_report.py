@@ -550,6 +550,76 @@ def build(root, run, scenario, full_report):
         "Average price when gas sets it (EUR/MWh)": setter.loc["price_gas_set"].astype(float),
         "Average price otherwise (EUR/MWh)": setter.loc["price_other"].astype(float),
         "EU electricity generation (TWh/year)": setter.loc["generation_twh"].astype(float)}).T
+    # gas-fired power plants: capacity, peak output, full-load hours (optional key of
+    # can_report_data.json: ``can_report_data.py --only gas_plants``)
+    plants_part = []
+    if "gas_plants" in stat and all("gas_plants" in model[h] for h in horizons):
+        gp, gs = {h: model[h]["gas_plants"] for h in horizons}, stat["gas_plants"]
+        kinds = {"CCGT": "#a85522", "Gas CHP": "#8d5e56", "OCGT": "#e0986c"}
+        xs = [str(y) for y in years]
+        plant_gw = pd.DataFrame({REF: pd.Series(gs["gw"], dtype=float),
+                                 **{h: pd.Series(gp[h]["gw"], dtype=float) for h in horizons}}
+                                ).reindex(list(kinds)).fillna(0.0)[years]
+        plant_flh = pd.DataFrame({h: pd.Series(gp[h]["full_load_hours"], dtype=float) for h in horizons}
+                                 ).reindex(list(kinds)).reindex(columns=years)
+        flh_all = pd.Series({REF: gs["full_load_hours_total"], **{h: gp[h]["full_load_hours_total"] for h in horizons}})
+        peak = pd.Series({h: gp[h]["peak_gw"] for h in horizons}).reindex(years)
+        plant_twh = pd.Series({REF: gs["twh_total"], **{h: sum(gp[h]["twh"].values()) for h in horizons}})
+        plant_total = plant_gw.sum()
+        shown = [k for k in kinds if plant_gw.loc[k].abs().sum() > 1e-6]
+        fig_plants = make_subplots(rows=1, cols=2, horizontal_spacing=.1, subplot_titles=[
+            "Installed capacity and peak output", "Full-load hours"])
+        for name in shown:
+            fig_plants.add_bar(x=xs, y=plant_gw.loc[name].round(2), name=name, legendgroup=name,
+                               marker_color=kinds[name], marker_line={"color": "white", "width": 1.5}, width=.62,
+                               hovertemplate=f"{name}: %{{y:,.1f}} GW<extra></extra>", row=1, col=1)
+        fig_plants.add_scatter(x=xs, y=plant_total, mode="text", text=[f"<b>{v:,.0f}</b>" for v in plant_total],
+                               textposition="top center", showlegend=False, hoverinfo="skip", row=1, col=1)
+        fig_plants.add_scatter(x=[str(h) for h in horizons], y=peak[horizons].round(1),
+                               name="Peak output of all gas plants together", mode="markers",
+                               marker={"symbol": "diamond", "size": 13, "color": INK, "line": {"color": "white", "width": 2}},
+                               hovertemplate="Peak output: %{y:,.1f} GW<extra></extra>", row=1, col=1)
+        for name in shown:
+            s = plant_flh.loc[name].dropna()
+            fig_plants.add_scatter(x=[str(y) for y in s.index], y=s.round(0), name=name, legendgroup=name,
+                                   showlegend=False, mode="lines+markers", line={"color": kinds[name], "width": 4},
+                                   marker={"size": 8}, hovertemplate=f"{name}: %{{y:,.0f}} h<extra></extra>", row=1, col=2)
+        fig_plants.add_scatter(x=xs, y=flh_all.round(0), name="All gas plants (full-load hours)", mode="lines+markers",
+                               line={"color": INK, "width": 1.8, "dash": "dot"}, marker={"size": 8, "symbol": "square"},
+                               hovertemplate="All gas plants: %{y:,.0f} h<extra></extra>", row=1, col=2)
+        for c in (1, 2):
+            fig_plants.update_xaxes(type="category", categoryorder="array", categoryarray=xs, row=1, col=c)
+        fig_plants.update_yaxes(title_text="GW", range=[0, float(plant_total.max()) * 1.12], row=1, col=1)
+        fig_plants.update_yaxes(title_text="hours/year", rangemode="tozero", row=1, col=2)
+        fig_plants.update_layout(barmode="relative", hovermode="x unified")
+        finish(largest_first(fig_plants), None, 440)
+        shade(fig_plants, 2)
+        plants_table = pd.DataFrame({
+            **{f"Installed capacity: {k} (GW)": plant_gw.loc[k] for k in shown},
+            "Installed capacity: all gas plants (GW)": plant_total,
+            "Peak output of all gas plants together (GW)": peak,
+            "Peak output / installed capacity (%)": 100 * peak / plant_total,
+            "Electricity generated (TWh/year)": plant_twh,
+            **{f"Full-load hours: {k}": plant_flh.loc[k] for k in shown},
+            "Full-load hours: all gas plants": flh_all}).T.astype(float)
+        step = gp[last]["step_hours"]
+        when = pd.Timestamp(gp[last]["peak_time"])
+        plants_part = [figure(
+            "Gas power plants: capacity, peak output and hours of use", fig_plants,
+            f"Electric capacity of the EU's gas-fired plants: combined-cycle (CCGT), open-cycle (OCGT) and gas CHP. "
+            f"Diamonds: the highest output of all gas plants together in one {step:g}-hour step of the model, the "
+            f"capacity really called on at once ({num(peak[last])} GW in {last}, {num(100 * peak[last] / plant_total[last])} % "
+            f"of the fleet, on {when.day} {when:%B} at {when:%H:%M} of the weather year). Full-load hours = "
+            f"electricity generated in the year / installed capacity: {num(flh_all[horizons[0]])} hours in "
+            f"{horizons[0]}, {num(flh_all[last])} in {last}.",
+            data_table(plants_table, "", 0),
+            f"{REF}: the model's base-year fleet (powerplantmatching; gas units without a reported closure year retired "
+            "after 37 years; it counts gas CHP units as CCGT) and Ember's gross gas-fired generation (2026 release), "
+            "which also covers industrial and other plants outside that fleet, so the full-load hours are an upper "
+            "estimate. No statistic of the peak output, nor of the hours per plant type. In the model years, existing "
+            "plants stay until the end of their technical life and new ones are built only where the cost optimisation "
+            "finds them worth their cost (no capacity market or reserve margin). Gas plants include those burning "
+            "biomethane or synthetic gas blended in the grid.")]
     fig_suppliers = phaseout_chart(src, "gas", "bcm", bcm)
     available, used, demand = used_by_supplier(fig_suppliers, years)
     suppliers = supplier_table(available, used, demand)
@@ -794,6 +864,7 @@ def build(root, run, scenario, full_report):
                    "The model's prices are those of a cost optimisation with perfect foresight: no bidding, start-up costs "
                    "or scarcity mark-ups, every 3 hours. Gas plants include those burning biomethane or synthetic gas "
                    f"blended in the grid. {REF} is not shown (no model result)."),
+            *plants_part,
             figure("Gas: today's suppliers against future demand", fig_suppliers,
                    f"Other suppliers are held at their {REF} level. Domestic production is what the EU uses of its own gas; "
                    "Norway and the UK show what they can export after their own use (official forecasts). Where the black line falls below an area, that supply is no "

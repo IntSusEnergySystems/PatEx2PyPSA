@@ -5,10 +5,11 @@ Reads the solved networks of one run and the 2025 statistics, and writes
 sector, gas supply by origin (EU and all modelled countries), use of the storages, EV
 smart charging, flexible hydrogen and ammonia production, nuclear, "clean energy" share
 (renewables + nuclear; needs ``results/<run>/pypsa2html.yaml``) and the share of
-electricity whose price gas plants set.
+electricity whose price gas plants set, and the capacity, full-load hours and peak output of
+the gas plants.
 
     PYTHONPATH=../pypsa2html/src python ../PATEX2PYPSA/PATEX_PyPSA/scripts/can_report_data.py . <run>
-    ... can_report_data.py . <run> --only shares,gas_price_setting   # update an existing file
+    ... can_report_data.py . <run> --only shares,gas_price_setting,gas_plants   # update an existing file
 
 Run from the PyPSA-Eur fork with its pixi environment (post-processing only: no solve).
 All energies in TWh/a (lower heating value), powers in GW, prices in EUR/MWh.
@@ -304,6 +305,44 @@ def gas_price_setting(n, eu, w, tol=0.5):
         "by_country": by_country.round(2).to_dict()}
 
 
+#: gas-fired electricity plants of the capacity chart (link carriers) -> group
+GAS_FLEET = {"CCGT": "CCGT", "CCGT CC": "CCGT", "OCGT": "OCGT", "OCGT CC": "OCGT",
+             "urban central gas CHP": "Gas CHP", "urban central gas CHP CC": "Gas CHP"}
+
+
+def gas_plants(n, eu, w):
+    """Gas-fired electricity plants of the EU (links fed by a gas bus): electric capacity
+    [GW], generation [TWh], full-load hours (generation / capacity) [h] per group, and the
+    peak of their combined output [GW] with its snapshot (one time step of the run)."""
+    gas = n.buses.index[n.buses.carrier == "gas"]
+    links = n.links[n.links.carrier.isin(GAS_FLEET) & n.links.bus0.isin(gas)
+                    & n.links.bus1.map(n.buses.country).isin(eu)]
+    group = links.carrier.map(GAS_FLEET)
+    gw = (links.p_nom_opt * links.efficiency).groupby(group).sum() / 1e3
+    out = (-series(n, "Link", "p1", links.index)).clip(lower=0)
+    twh = out.mul(w, axis=0).sum().groupby(group).sum() / 1e6
+    total = out.sum(axis=1) / 1e3
+    hours = (1e3 * twh / gw.where(gw > 1e-6)).fillna(0.0)
+    return {"gw": gw.round(4).to_dict(), "twh": twh.round(4).to_dict(),
+            "full_load_hours": hours.round(1).to_dict(),
+            "full_load_hours_total": float(1e3 * twh.sum() / gw.sum()) if gw.sum() > 1e-6 else 0.0,
+            "peak_gw": float(total.max()), "peak_time": str(total.idxmax()),
+            "step_hours": float(w.mode().iloc[0])}
+
+
+def statistics_gas_plants(root, run):
+    """The 2025 column of the gas plant chart: fleet of the base year (statistics rows
+    ``capacity.power``; powerplantmatching counts gas CHP units as CCGT) and Ember's gas
+    generation; no statistic of the peak output."""
+    table = pd.read_csv(root / "results" / run / "statistics_2025.csv")
+    eu = table[table.node == "EU"]
+    cap = eu[eu.table == "capacity.power"].set_index("row").value
+    gw = {k: float(cap.get(k, 0.0)) / 1e3 for k in ("CCGT", "OCGT")}
+    twh = float(eu[(eu.table == "balance.electricity") & (eu.row == "supply:CCGT")].value.sum()) / 1e6
+    return {"gw": gw, "twh_total": twh,
+            "full_load_hours_total": 1e3 * twh / sum(gw.values()) if sum(gw.values()) else 0.0}
+
+
 def clean_shares(root, run):
     """Renewable share (SHARES method) and the same with nuclear counted, EU [%]."""
     from pypsa2html.config import load_config
@@ -433,12 +472,13 @@ def main():
     p.add_argument("pypsa_eur", type=Path)
     p.add_argument("run")
     p.add_argument("--only", help="comma-separated keys to recompute in an existing file: "
-                   "shares, gas_price_setting")
+                   "shares, gas_price_setting, gas_plants")
     a = p.parse_args()
     results = a.pypsa_eur / "results" / a.run
     only = set(a.only.split(",")) if a.only else None
-    if only and not only <= {"shares", "gas_price_setting"}:
-        raise SystemExit(f"--only: unknown keys {only - {'shares', 'gas_price_setting'}}")
+    keys = {"shares", "gas_price_setting", "gas_plants"}
+    if only and not only <= keys:
+        raise SystemExit(f"--only: unknown keys {only - keys}")
     target = results / "can_report_data.json"
     out = json.loads(target.read_text()) if only else {"run": a.run, "horizons": {}}
     if out["run"] != a.run:
@@ -457,6 +497,8 @@ def main():
         if only:
             if "gas_price_setting" in only:
                 out["horizons"][str(horizon)]["gas_price_setting"] = gas_price_setting(n, eu, w)
+            if "gas_plants" in only:
+                out["horizons"][str(horizon)]["gas_plants"] = gas_plants(n, eu, w)
             continue
         balance = SupplyBalance(n, eu_gas=eu_gas_available(available, horizon))
         table = balance.self_sufficiency()
@@ -479,6 +521,7 @@ def main():
             "storage": storage(n, eu, w), "ev": smart_charging(n, eu, w, horizon, price),
             "flexible_industry": flexible_industry(n, eu, w, price),
             "nuclear": nuclear(n, eu, w), "gas_price_setting": gas_price_setting(n, eu, w),
+            "gas_plants": gas_plants(n, eu, w),
             "primary": sum(s * fuel("EU", "primary", m) for s, m in (
                 (1, "domestic"), (1, "imports"), (-1, "exports"))),
         }
@@ -486,6 +529,8 @@ def main():
     if not only or "shares" in only:
         for horizon, shares in clean_shares(a.pypsa_eur, a.run).items():
             out["horizons"][horizon]["shares"] = shares
+    if only and "gas_plants" in only:
+        out["statistics"]["gas_plants"] = statistics_gas_plants(a.pypsa_eur, a.run)
     if only:
         target.write_text(json.dumps(out, indent=1))
         print("updated", ", ".join(sorted(only)), "in", target)
@@ -493,6 +538,7 @@ def main():
     out["countries"] = sorted(eu)
     out["modelled"] = sorted(countries)
     out["statistics"] = statistics(a.pypsa_eur, a.run, eu)
+    out["statistics"]["gas_plants"] = statistics_gas_plants(a.pypsa_eur, a.run)
     target.write_text(json.dumps(out, indent=1))
     print("wrote", target)
 
